@@ -630,11 +630,12 @@ task.spawn(function()
         
         local uiVisible = false
         
-        if Library and Library.Window then
-            local success, isVis = pcall(function() return Library.Window.Visible end)
-            if success then uiVisible = isVis end
-        elseif Library and Library.Unloaded ~= nil then
-            uiVisible = not Library.Unloaded
+        if Library then
+            if Library.Unloaded ~= nil then
+                uiVisible = (Library.Unloaded == false)
+            elseif Library.Window and Library.Window.Visible ~= nil then
+                uiVisible = Library.Window.Visible
+            end
         else
             uiVisible = true 
         end
