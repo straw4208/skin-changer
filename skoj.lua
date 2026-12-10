@@ -633,11 +633,18 @@ task.spawn(function()
         if Library then
             if Library.Unloaded ~= nil then
                 uiVisible = (Library.Unloaded == false)
-            elseif Library.Window and Library.Window.Visible ~= nil then
-                uiVisible = Library.Window.Visible
             end
-        else
-            uiVisible = true 
+            
+            if not uiVisible then
+                for _, gui in ipairs(CoreGui:GetChildren()) do
+                    if gui:IsA("ScreenGui") and (gui.Name:find("Library") or gui.Name:find("Window") or gui.Name:find("Obsidian")) then
+                        if gui.Enabled then
+                            uiVisible = true
+                            break
+                        end
+                    end
+                end
+            end
         end
         
         if getgenv().enableueskinchanger ~= nil then
