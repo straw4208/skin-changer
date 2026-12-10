@@ -627,30 +627,8 @@ getgenv().RefreshGrid()
 task.spawn(function()
     while true do
         task.wait(0.1)
-        
-        local uiVisible = false
-        
-        if Library then
-            if Library.Unloaded ~= nil then
-                uiVisible = (Library.Unloaded == false)
-            end
-            
-            if not uiVisible then
-                for _, gui in ipairs(CoreGui:GetChildren()) do
-                    if gui:IsA("ScreenGui") and (gui.Name:find("Library") or gui.Name:find("Window") or gui.Name:find("Obsidian")) then
-                        if gui.Enabled then
-                            uiVisible = true
-                            break
-                        end
-                    end
-                end
-            end
-        end
-        
         if getgenv().enableueskinchanger ~= nil then
-            ScreenGui.Enabled = (getgenv().enableueskinchanger and uiVisible)
-        else
-            ScreenGui.Enabled = uiVisible
+            ScreenGui.Enabled = getgenv().enableueskinchanger
         end
     end
 end)
