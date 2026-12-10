@@ -66,6 +66,9 @@ local function LoadConfig()
         if data.FakeOwned then CosmeticState.FakeOwned = data.FakeOwned end
         if data.FakeWeapons then CosmeticState.FakeWeapons = data.FakeWeapons end
     end)
+     if data.enableueskinchanger ~= nil then
+        getgenv().enableueskinchanger = data.enableueskinchanger 
+    end
 end
 
 local function GetWeaponList()
