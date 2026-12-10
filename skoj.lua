@@ -1,7 +1,9 @@
-
 if getgenv().enableueskinchanger == nil then
     getgenv().enableueskinchanger = true
 end
+
+getgenv().cosmetic_silent_load = getgenv().cosmetic_silent_load or false
+local silentLoadApplied = false
 
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -257,6 +259,7 @@ ScreenGui.Name = "CustomSkinchangerUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.Parent = CoreGui
+ScreenGui.Enabled = false
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Size = UDim2.new(0, 550, 0, 680)
@@ -637,8 +640,13 @@ UserInputService.InputChanged:Connect(function(input)
 end)
 
 LoadConfig()
-getgenv().RefreshGrid()
 
+if getgenv().cosmetic_silent_load then
+    getgenv().enableueskinchanger = false
+    silentLoadApplied = true
+end
+
+getgenv().RefreshGrid()
 
 getgenv().RefreshSkinchangerVisibility = function()
     if not ScreenGui then return end
