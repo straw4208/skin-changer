@@ -627,8 +627,22 @@ getgenv().RefreshGrid()
 task.spawn(function()
     while true do
         task.wait(0.1)
+        
+        local uiVisible = false
+        
+        if Library and Library.Window then
+            local success, isVis = pcall(function() return Library.Window.Visible end)
+            if success then uiVisible = isVis end
+        elseif Library and Library.Unloaded ~= nil then
+            uiVisible = not Library.Unloaded
+        else
+            uiVisible = true 
+        end
+        
         if getgenv().enableueskinchanger ~= nil then
-            ScreenGui.Enabled = getgenv().enableueskinchanger
+            ScreenGui.Enabled = (getgenv().enableueskinchanger and uiVisible)
+        else
+            ScreenGui.Enabled = uiVisible
         end
     end
 end)
