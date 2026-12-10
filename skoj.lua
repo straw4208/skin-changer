@@ -31,7 +31,12 @@ local function SaveConfig()
     if not writefile then return end
     pcall(function()
         if not isfolder or not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
-        local data = { Equipped = {}, FakeOwned = CosmeticState.FakeOwned, FakeWeapons = CosmeticState.FakeWeapons }
+        local data = {
+            Equipped = {},
+            FakeOwned = CosmeticState.FakeOwned,
+            FakeWeapons = CosmeticState.FakeWeapons,
+            enableueskinchanger = getgenv().enableueskinchanger
+        }
         for weapon, cosmetics in pairs(CosmeticState.Equipped) do
             data.Equipped[weapon] = {}
             for cType, cData in pairs(cosmetics) do
@@ -48,6 +53,11 @@ local function LoadConfig()
     if not readfile or not isfile or not isfile(CONFIG_FILE) then return end
     pcall(function()
         local data = HttpService:JSONDecode(readfile(CONFIG_FILE))
+
+        if data.enableueskinchanger ~= nil then
+            getgenv().enableueskinchanger = data.enableueskinchanger
+        end
+
         if data.Equipped then
             for weapon, cosmetics in pairs(data.Equipped) do
                 CosmeticState.Equipped[weapon] = {}
@@ -66,9 +76,6 @@ local function LoadConfig()
         if data.FakeOwned then CosmeticState.FakeOwned = data.FakeOwned end
         if data.FakeWeapons then CosmeticState.FakeWeapons = data.FakeWeapons end
     end)
-     if data.enableueskinchanger ~= nil then
-        getgenv().enableueskinchanger = data.enableueskinchanger 
-    end
 end
 
 local function GetWeaponList()
