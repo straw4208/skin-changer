@@ -1,3 +1,8 @@
+
+if getgenv().enableueskinchanger == nil then
+    getgenv().enableueskinchanger = true
+end
+
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService       = game:GetService("HttpService")
