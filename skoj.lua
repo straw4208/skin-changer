@@ -623,11 +623,27 @@ end)
 
 LoadConfig()
 getgenv().RefreshGrid()
+
+
 getgenv().RefreshSkinchangerVisibility = function()
     if not ScreenGui then return end
         local mainMenuOpen = getgenv().MainMenuVisible ~= false
         local toggleOn = getgenv().enableueskinchanger == true
         ScreenGui.Enabled = (mainMenuOpen and toggleOn)
 end
+    task.spawn(function()
+    while true do
+        task.wait(0.1)
+                local uiVisible = false
+        if Library then
+            if Library.Unloaded ~= nil then
+                uiVisible = (Library.Unloaded == false)
+                getgenv().MainMenuVisible = uiVisible
+            end
+        end
+        
+        getgenv().RefreshSkinchangerVisibility()
+    end
+end)
 
 getgenv().RefreshSkinchangerVisibility()
