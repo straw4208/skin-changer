@@ -3,7 +3,6 @@ if getgenv().enableueskinchanger == nil then
 end
 
 getgenv().cosmetic_silent_load = getgenv().cosmetic_silent_load or false
-local silentLoadApplied = false
 
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,7 +10,6 @@ local HttpService       = game:GetService("HttpService")
 local LocalPlayer       = Players.LocalPlayer
 local CoreGui           = game:GetService("CoreGui")
 local UserInputService  = game:GetService("UserInputService")
-local TweenService      = game:GetService("TweenService")
 
 local ReplicatedClass  = require(ReplicatedStorage.Modules.ReplicatedClass)
 local CosmeticLibrary  = require(ReplicatedStorage.Modules.CosmeticLibrary)
@@ -121,6 +119,35 @@ local function CloneCosmetic(name, cosmeticType)
     return clone
 end
 
+local function ApplyToEquippedWeapon(weaponName, cosmeticType)
+    task.spawn(function()
+        local fc = require(LocalPlayer.PlayerScripts.Controllers.FighterController)
+        local fighter = fc and fc.LocalFighter
+        if not (fighter and fighter.EquippedItem and fighter.EquippedItem.Name == weaponName) then
+            return
+        end
+        local item = fighter.EquippedItem
+        if cosmeticType == "Wrap" and item.ViewModel then
+            if item.ViewModel._wrap_model then
+                pcall(function() item.ViewModel._wrap_model:Destroy() end)
+                item.ViewModel._wrap_model = nil
+            end
+            if type(item.ViewModel._UpdateWrap) == "function" then
+                pcall(function() item.ViewModel:_UpdateWrap() end)
+            end
+        elseif cosmeticType == "Skin" then
+            if item.IsEquipped then
+                local slot = fc:GetFighter(LocalPlayer).EquippedSlot
+                pcall(function() fc:EquipItem(slot) end)
+            end
+        elseif cosmeticType == "Charm" and item.ViewModel then
+            if type(item.ViewModel._UpdateCharm) == "function" then
+                pcall(function() item.ViewModel:_UpdateCharm() end)
+            end
+        end
+    end)
+end
+
 local function SetWeaponCosmetic(weaponName, cosmeticType, cosmeticName)
     if not CosmeticState.Equipped[weaponName] then CosmeticState.Equipped[weaponName] = {} end
 
@@ -132,37 +159,12 @@ local function SetWeaponCosmetic(weaponName, cosmeticType, cosmeticName)
     end
 
     SaveConfig()
-
-    task.spawn(function()
-        local fc = require(LocalPlayer.PlayerScripts.Controllers.FighterController)
-        local fighter = fc and fc.LocalFighter
-        if fighter and fighter.EquippedItem and fighter.EquippedItem.Name == weaponName then
-            local item = fighter.EquippedItem
-            if cosmeticType == "Wrap" and item.ViewModel then
-                if item.ViewModel._wrap_model then
-                    pcall(function() item.ViewModel._wrap_model:Destroy() end)
-                    item.ViewModel._wrap_model = nil
-                end
-                if type(item.ViewModel._UpdateWrap) == "function" then
-                    pcall(function() item.ViewModel:_UpdateWrap() end)
-                end
-            elseif cosmeticType == "Skin" then
-                if item.IsEquipped then
-                    local slot = fc:GetFighter(LocalPlayer).EquippedSlot
-                    pcall(function() fc:EquipItem(slot) end)
-                end
-            elseif cosmeticType == "Charm" and item.ViewModel then
-                if type(item.ViewModel._UpdateCharm) == "function" then
-                    pcall(function() item.ViewModel:_UpdateCharm() end)
-                end
-            end
-        end
-    end)
+    ApplyToEquippedWeapon(weaponName, cosmeticType)
 end
 
 pcall(function()
     local pdc = require(LocalPlayer.PlayerScripts.Controllers.PlayerDataController)
-    
+
     local oldGet = pdc.Get
     pdc.Get = function(self, key, ...)
         local val = oldGet(self, key, ...)
@@ -198,11 +200,11 @@ pcall(function()
     local oldGetWeaponData = pdc.GetWeaponData
     pdc.GetWeaponData = function(self, weaponName, ...)
         local result = oldGetWeaponData(self, weaponName, ...)
-        if not result then 
+        if not result then
             if CosmeticState.FakeWeapons[weaponName] then
                 result = { Name = weaponName, Level = 1, XP = 0, IsFavorited = false }
             else
-                return nil 
+                return nil
             end
         end
         local cfg = CosmeticState.Equipped[weaponName]
@@ -456,6 +458,11 @@ local function MakeCard(parent, name, isWeapon, category)
                 imageId = info.Image or info.Icon
             end
         end
+    else
+        local info = CosmeticLibrary.Cosmetics[name]
+        if info then
+            imageId = info.Image or info.Icon
+        end
     end
 
     if imageId then
@@ -484,7 +491,7 @@ local function MakeCard(parent, name, isWeapon, category)
                     clone.Position = UDim2.fromScale(0.5, 0.5)
                     clone.Size = UDim2.fromScale(1, 1)
                     clone.BackgroundTransparency = 1
-                    
+
                     local vp = clone:FindFirstChildWhichIsA("ViewportFrame", true)
                     if vp then
                         vp.Ambient = Color3.fromRGB(220, 220, 220)
@@ -492,6 +499,15 @@ local function MakeCard(parent, name, isWeapon, category)
                         vp.LightDirection = Vector3.new(-0.5, -1, -0.5)
                     end
                 end
+            else
+                local img = Instance.new("ImageLabel")
+                img.Size = UDim2.fromScale(1, 1)
+                img.AnchorPoint = Vector2.new(0.5, 0.5)
+                img.Position = UDim2.fromScale(0.5, 0.5)
+                img.BackgroundTransparency = 1
+                img.ScaleType = Enum.ScaleType.Fit
+                img.Image = "rbxassetid://6031090990"
+                img.Parent = previewHolder
             end
         end)
     end
@@ -586,10 +602,10 @@ getgenv().RefreshGrid = function()
         entry.Button.LayoutOrder = table.find(cosmeticList, name) or 0
 
         if visible then
-            local isEquipped = (CosmeticState.Equipped[currentWeapon] 
-                and CosmeticState.Equipped[currentWeapon][currentCategory] 
+            local isEquipped = (CosmeticState.Equipped[currentWeapon]
+                and CosmeticState.Equipped[currentWeapon][currentCategory]
                 and CosmeticState.Equipped[currentWeapon][currentCategory].Name == name)
-            
+
             entry.Stroke.Enabled = isEquipped
             entry.Dot.Visible = isEquipped
         end
@@ -641,16 +657,11 @@ end)
 
 LoadConfig()
 
-if getgenv().cosmetic_silent_load then
-    getgenv().enableueskinchanger = false
-    silentLoadApplied = true
-end
-
 getgenv().RefreshGrid()
 
 getgenv().RefreshSkinchangerVisibility = function()
     if not ScreenGui then return end
-    
+
     local mainMenuVisible = true
     if Library then
         if Library.Unloaded ~= nil then
@@ -659,10 +670,17 @@ getgenv().RefreshSkinchangerVisibility = function()
             mainMenuVisible = Library.Window.Visible
         end
     end
-    
+
     local toggleOn = (getgenv().enableueskinchanger == true)
-    ScreenGui.Enabled = (mainMenuVisible and toggleOn)
+    local silentBlocked = (getgenv().cosmetic_silent_load == true)
+    ScreenGui.Enabled = (mainMenuVisible and toggleOn and not silentBlocked)
 end
+
+if getgenv().cosmetic_silent_load then
+    getgenv().enableueskinchanger = false
+end
+
+getgenv().RefreshSkinchangerVisibility()
 
 task.spawn(function()
     while true do
