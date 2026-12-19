@@ -14,17 +14,39 @@ local ReplicatedClass = require(ReplicatedStorage.Modules.ReplicatedClass)
 local CosmeticLibrary = require(ReplicatedStorage.Modules.CosmeticLibrary)
 local ItemLibrary = require(ReplicatedStorage.Modules.ItemLibrary)
 
-local K_DATA  = ReplicatedClass:ToEnum("Data")
-local K_SKIN  = ReplicatedClass:ToEnum("Skin")
-local K_WRAP  = ReplicatedClass:ToEnum("Wrap")
+local K_DATA = ReplicatedClass:ToEnum("Data")
+local K_SKIN = ReplicatedClass:ToEnum("Skin")
+local K_WRAP = ReplicatedClass:ToEnum("Wrap")
 local K_CHARM = ReplicatedClass:ToEnum("Charm")
-local K_NAME  = ReplicatedClass:ToEnum("Name")
+local K_NAME = ReplicatedClass:ToEnum("Name")
+
+local function getEnum(name)
+    local ok, result = pcall(function()
+        return ReplicatedClass:ToEnum(name)
+    end)
+    if ok then return result end
+    return name
+end
 
 getgenv().CosmeticChanger = getgenv().CosmeticChanger or { Equipped = {}, FakeOwned = {}, FakeWeapons = {} }
 local CosmeticState = getgenv().CosmeticChanger
+CosmeticState.Equipped = CosmeticState.Equipped or {}
+CosmeticState.FakeOwned = CosmeticState.FakeOwned or {}
+CosmeticState.FakeWeapons = CosmeticState.FakeWeapons or {}
+
+getgenv()._vmOriginalPayload = getgenv()._vmOriginalPayload or setmetatable({}, { __mode = "k" })
+getgenv()._refreshingItem = getgenv()._refreshingItem or setmetatable({}, { __mode = "k" })
 
 local CONFIG_FOLDER = "Sleepless/Skinchanger"
 local CONFIG_FILE = "Sleepless/Skinchanger/SleeplessaSkinchanger.json"
+
+local function isNone(name)
+    return name == nil or name == "" or name == "None" or name == "NONE_COSMETIC"
+end
+
+local function isRandom(name)
+    return name == "Random" or name == "RANDOM_COSMETIC"
+end
 
 local function SaveConfig()
     if not writefile then return end
@@ -40,12 +62,40 @@ local function SaveConfig()
             data.Equipped[weapon] = {}
             for cType, cData in pairs(cosmetics) do
                 if cData and cData.Name then
-                    data.Equipped[weapon][cType] = { Name = cData.Name, Seed = cData.Seed, Inverted = cData.Inverted }
+                    data.Equipped[weapon][cType] = {
+                        Name = cData.Name,
+                        Seed = cData.Seed,
+                        Inverted = cData.Inverted,
+                    }
                 end
             end
         end
         writefile(CONFIG_FILE, HttpService:JSONEncode(data))
     end)
+end
+
+local function cloneCosmetic(name, cosmeticType, opts)
+    if isNone(name) then return nil end
+    local base = CosmeticLibrary.Cosmetics[name]
+    if not base then return nil end
+    local clone = table.clone(base)
+    clone.Name = name
+    clone.Type = clone.Type or cosmeticType
+    clone.Seed = (opts and opts.Seed) or math.random(1, 1000000)
+    if opts and opts.Inverted ~= nil then
+        clone.Inverted = opts.Inverted
+    else
+        clone.Inverted = clone.Inverted or false
+    end
+    pcall(function()
+        local EnumLibrary = require(ReplicatedStorage.Modules.EnumLibrary)
+        local enumVal = EnumLibrary:ToEnum(name)
+        if enumVal ~= nil then
+            clone.Enum = enumVal
+            clone.ObjectID = enumVal
+        end
+    end)
+    return clone
 end
 
 local function LoadConfig()
@@ -59,14 +109,23 @@ local function LoadConfig()
             for weapon, cosmetics in pairs(data.Equipped) do
                 CosmeticState.Equipped[weapon] = {}
                 for cType, cData in pairs(cosmetics) do
-                    local base = CosmeticLibrary.Cosmetics[cData.Name]
-                    if base then
-                        local clone = {}
-                        for k, v in pairs(base) do clone[k] = v end
-                        clone.Name = cData.Name
-                        clone.Seed = cData.Seed or math.random(1, 1000000)
-                        clone.Inverted = cData.Inverted or false
-                        CosmeticState.Equipped[weapon][cType] = clone
+                    if cData and cData.Name then
+                        if isRandom(cData.Name) then
+                            CosmeticState.Equipped[weapon][cType] = {
+                                Name = "Random",
+                                Type = cType,
+                                Seed = cData.Seed or math.random(1, 1000000),
+                                Inverted = cData.Inverted or false,
+                            }
+                        elseif not isNone(cData.Name) then
+                            local cloned = cloneCosmetic(cData.Name, cType, {
+                                Seed = cData.Seed,
+                                Inverted = cData.Inverted,
+                            })
+                            if cloned then
+                                CosmeticState.Equipped[weapon][cType] = cloned
+                            end
+                        end
                     end
                 end
             end
@@ -80,7 +139,7 @@ local function GetWeaponList()
     local list = {}
     for name, data in pairs(ItemLibrary.Items) do
         if data.Class == "Primary" or data.Class == "Secondary" or data.Class == "Melee" or data.Class == "Utility" then
-            if not string.find(string.upper(name), "MISSING") then
+            if not string.find(string.upper(name), "MISSING", 1, true) then
                 table.insert(list, name)
             end
         end
@@ -90,33 +149,108 @@ local function GetWeaponList()
 end
 
 local function GetCosmeticList(category, weaponName, searchText)
-    local list = { "None", "Random" }
+    local list = {}
     local filter = string.lower(searchText or "")
     for name, info in pairs(CosmeticLibrary.Cosmetics) do
         if info.Type == category then
+            local valid = true
             if category == "Skin" then
-                if (info.ItemName == weaponName or info.ItemName == nil) and (filter == "" or string.find(string.lower(name), filter, 1, true)) then
-                    table.insert(list, name)
+                if info.ItemName ~= nil and info.ItemName ~= weaponName then
+                    valid = false
                 end
-            elseif filter == "" or string.find(string.lower(name), filter, 1, true) then
+            end
+            if valid and (filter == "" or string.find(string.lower(name), filter, 1, true)) then
                 table.insert(list, name)
             end
         end
     end
     table.sort(list)
+    table.insert(list, 1, "None")
+    table.insert(list, 1, "Random")
     return list
 end
 
-local function CloneCosmetic(name, cosmeticType)
-    local base = CosmeticLibrary.Cosmetics[name]
-    if not base then return nil end
-    local clone = {}
-    for k, v in pairs(base) do clone[k] = v end
-    clone.Name = name
-    clone.Type = clone.Type or cosmeticType
-    clone.Seed = clone.Seed or math.random(1, 1000000)
-    if clone.Inverted == nil then clone.Inverted = false end
-    return clone
+local function resolveCosmetic(weaponName, kind)
+    local cfg = CosmeticState.Equipped[weaponName]
+    if not cfg then return nil end
+    local entry = cfg[kind]
+    if not entry then return nil end
+    local name = entry.Name
+    if isNone(name) then return nil end
+    if isRandom(name) then
+        local list = GetCosmeticList(kind, weaponName, "")
+        local pool = {}
+        for _, v in ipairs(list) do
+            if not isNone(v) and not isRandom(v) then
+                table.insert(pool, v)
+            end
+        end
+        if #pool == 0 then return nil end
+        name = pool[math.random(1, #pool)]
+        entry = { Name = name, Type = kind, Seed = math.random(1, 1000000), Inverted = entry.Inverted }
+    end
+    return cloneCosmetic(name, kind, {
+        Seed = entry.Seed,
+        Inverted = entry.Inverted,
+    })
+end
+
+local function sameCosmetic(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    return a.Name == b.Name and a.Inverted == b.Inverted and a.Seed == b.Seed and a.Metadata == b.Metadata
+end
+
+local function mergeEquipped(weaponData, weaponName)
+    local cfg = CosmeticState.Equipped[weaponName]
+    if not cfg then return weaponData end
+    local out = nil
+    for kind in pairs(cfg) do
+        local resolved = resolveCosmetic(weaponName, kind)
+        if weaponData[kind] ~= resolved then
+            out = out or table.clone(weaponData)
+            out[kind] = resolved
+        end
+    end
+    return out or weaponData
+end
+
+local function applyPayload(weaponName, payload)
+    if type(payload) ~= "table" then return payload end
+    local cfg = CosmeticState.Equipped[weaponName]
+    if not cfg then return payload end
+    local dataKey = getEnum("Data") or "Data"
+    local data = payload[dataKey]
+    local useFallback = type(data) ~= "table"
+    if useFallback then
+        data = payload.Data
+    end
+    if type(data) ~= "table" then return payload end
+    local newData = table.clone(data)
+    for kind in pairs(cfg) do
+        local resolved = resolveCosmetic(weaponName, kind)
+        local enumKey = getEnum(kind) or kind
+        if resolved and (kind ~= "Skin" or resolved.Name ~= nil) then
+            newData[enumKey] = resolved
+            if kind == "Skin" then
+                local nameKey = getEnum("Name") or "Name"
+                newData[nameKey] = resolved.Name
+            end
+        else
+            newData[enumKey] = nil
+            if kind == "Skin" then
+                local nameKey = getEnum("Name") or "Name"
+                newData[nameKey] = weaponName
+            end
+        end
+    end
+    local out = table.clone(payload)
+    if useFallback then
+        out.Data = newData
+    else
+        out[dataKey] = newData
+    end
+    return out
 end
 
 local function GetFighterController()
@@ -127,192 +261,266 @@ end
 local function GetLocalFighter()
     local fc = GetFighterController()
     if not fc then return nil, nil end
-    local fighter = fc.LocalFighter
-    if not fighter then
-        local ok, f = pcall(function() return fc:GetFighter(LocalPlayer) end)
-        if ok then fighter = f end
-    end
+    local fighter = fc.LocalFighter or (fc.GetFighter and fc:GetFighter(LocalPlayer))
     return fc, fighter
 end
 
-local function ApplyToEquipped(weaponName)
-    task.spawn(function()
-        local fc, fighter = GetLocalFighter()
-        if not fc or not fighter then return end
-        local item = fighter.EquippedItem
-        if not item or item.Name ~= weaponName then return end
-
-        if item.ViewModel and type(item.ViewModel._UpdateWrap) == "function" then
-            pcall(function() item.ViewModel:_UpdateWrap() end)
-        end
-        if item.ViewModel and type(item.ViewModel._UpdateCharm) == "function" then
-            pcall(function() item.ViewModel:_UpdateCharm() end)
-        end
-        if type(item.ViewModel) == "table" and type(item.ViewModel._UpdateSkin) == "function" then
-            pcall(function() item.ViewModel:_UpdateSkin() end)
-        end
-        if type(item.SetupItemVisual) == "function" then
-            pcall(function() item:SetupItemVisual() end)
+local function replicate(key)
+    pcall(function()
+        local pdc = require(LocalPlayer.PlayerScripts.Controllers.PlayerDataController)
+        local currentData = pdc and pdc.CurrentData
+        if currentData and type(currentData.Replicate) == "function" then
+            currentData:Replicate(key)
         end
     end)
 end
 
-local function SetWeaponCosmetic(weaponName, cosmeticType, cosmeticName)
-    if not CosmeticState.Equipped[weaponName] then CosmeticState.Equipped[weaponName] = {} end
-
-    if cosmeticName == "None" or cosmeticName == "" then
-        CosmeticState.Equipped[weaponName][cosmeticType] = nil
-    elseif cosmeticName == "Random" then
-        local list = GetCosmeticList(cosmeticType, weaponName, "")
-        local pick = list[math.random(3, #list)]
-        if pick then
-            CosmeticState.Equipped[weaponName][cosmeticType] = CloneCosmetic(pick, cosmeticType)
+local function refreshViewModel(viewModel, kind)
+    if not viewModel or viewModel._destroyed then return end
+    local item = viewModel.ClientItem
+    if not item then return end
+    local fighter = item.ClientFighter
+    if not fighter or fighter.Player ~= LocalPlayer then return end
+    if getgenv()._refreshingItem[item] then return end
+    local original = getgenv()._vmOriginalPayload[item]
+    if not original then
+        local dataKey = getEnum("Data") or "Data"
+        if type(viewModel.Data) == "table" then
+            original = { [dataKey] = table.clone(viewModel.Data) }
+        else
+            return
         end
-    else
-        local cloned = CloneCosmetic(cosmeticName, cosmeticType)
-        if cloned then CosmeticState.Equipped[weaponName][cosmeticType] = cloned end
     end
-
-    SaveConfig()
-    ApplyToEquipped(weaponName)
+    local newPayload = applyPayload(item.Name, original)
+    local dataKey = getEnum("Data") or "Data"
+    local newData = newPayload[dataKey] or newPayload.Data
+    if type(newData) ~= "table" then return end
+    local newSkinName = newData[getEnum("Name") or "Name"]
+    local newWrap = newData[getEnum("Wrap") or "Wrap"]
+    local newCharm = newData[getEnum("Charm") or "Charm"]
+    local currentData = viewModel.Data
+    if (kind == "Wrap") or (currentData and currentData.Name == newSkinName and sameCosmetic(currentData.Charm, newCharm)) then
+        if type(viewModel._UpdateWrap) == "function" and (not currentData or not sameCosmetic(currentData.Wrap, newWrap)) then
+            if currentData then
+                local cloned = table.clone(currentData)
+                cloned.Wrap = newWrap
+                viewModel.Data = cloned
+            end
+            pcall(function()
+                viewModel:_UpdateWrap()
+            end)
+        end
+        return
+    end
+    if type(item._CreateViewModel) ~= "function" then return end
+    getgenv()._refreshingItem[item] = true
+    local ok, newVM = pcall(function()
+        return item:_CreateViewModel(newPayload)
+    end)
+    if not ok or not newVM then
+        ok, newVM = pcall(item._CreateViewModel, item, newPayload)
+    end
+    getgenv()._refreshingItem[item] = nil
+    if not ok or not newVM then return end
+    if type(viewModel.Destroy) == "function" then
+        pcall(function() viewModel:Destroy() end)
+    end
+    item.ViewModel = newVM
+    local fc, lf = GetLocalFighter()
+    if lf then
+        if type(lf.GetArmsData) == "function" and type(newVM.SetArmsData) == "function" then
+            pcall(function()
+                newVM:SetArmsData(lf:GetArmsData())
+            end)
+        end
+        if lf.EquippedItem == item and type(newVM.Equip) == "function" then
+            pcall(function()
+                newVM:Equip(true)
+            end)
+        end
+    end
 end
 
-local function ApplyToAll(cosmeticType, cosmeticName)
+local function refreshViewModels(weaponFilter, kind)
+    local fc, fighter = GetLocalFighter()
+    if not fighter or type(fighter.Items) ~= "table" then return end
+    local vms = {}
+    for _, item in pairs(fighter.Items) do
+        if item and item.ViewModel and (not weaponFilter or item.Name == weaponFilter) then
+            table.insert(vms, item.ViewModel)
+        end
+    end
+    for _, vm in ipairs(vms) do
+        pcall(refreshViewModel, vm, kind)
+    end
+end
+
+local function SetWeaponCosmetic(weaponName, kind, pick)
+    if not CosmeticState.Equipped[weaponName] then
+        CosmeticState.Equipped[weaponName] = {}
+    end
+    if isNone(pick) then
+        CosmeticState.Equipped[weaponName][kind] = nil
+    elseif isRandom(pick) then
+        CosmeticState.Equipped[weaponName][kind] = {
+            Name = "Random",
+            Type = kind,
+            Seed = math.random(1, 1000000),
+            Inverted = false,
+        }
+    else
+        local cloned = cloneCosmetic(pick, kind)
+        if cloned then
+            CosmeticState.Equipped[weaponName][kind] = cloned
+        end
+    end
+    SaveConfig()
+    refreshViewModels(weaponName, kind)
+    replicate("WeaponInventory")
+end
+
+local function ApplyAllWeapons(kind, pick)
     local weapons = GetWeaponList()
     for _, weaponName in ipairs(weapons) do
-        if not CosmeticState.Equipped[weaponName] then CosmeticState.Equipped[weaponName] = {} end
-        if cosmeticName == "None" or cosmeticName == "" then
-            CosmeticState.Equipped[weaponName][cosmeticType] = nil
-        elseif cosmeticName == "Random" then
-            local list = GetCosmeticList(cosmeticType, weaponName, "")
-            local pick = list[math.random(3, #list)]
-            if pick then
-                CosmeticState.Equipped[weaponName][cosmeticType] = CloneCosmetic(pick, cosmeticType)
-            end
+        if not CosmeticState.Equipped[weaponName] then
+            CosmeticState.Equipped[weaponName] = {}
+        end
+        if isNone(pick) then
+            CosmeticState.Equipped[weaponName][kind] = nil
+        elseif isRandom(pick) then
+            CosmeticState.Equipped[weaponName][kind] = {
+                Name = "Random",
+                Type = kind,
+                Seed = math.random(1, 1000000),
+                Inverted = false,
+            }
         else
-            local cloned = CloneCosmetic(cosmeticName, cosmeticType)
-            if cloned then CosmeticState.Equipped[weaponName][cosmeticType] = cloned end
+            local cloned = cloneCosmetic(pick, kind)
+            if cloned then
+                CosmeticState.Equipped[weaponName][kind] = cloned
+            end
         end
     end
     SaveConfig()
-    local fc, fighter = GetLocalFighter()
-    if fc and fighter and fighter.EquippedItem then
-        ApplyToEquipped(fighter.EquippedItem.Name)
-    end
-    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
-end
-
-local function makeSafePayload(source, defaultType)
-    if not source then return nil end
-    local payload = {}
-    for k, v in pairs(source) do payload[k] = v end
-    payload.Name = source.Name
-    payload.Seed = source.Seed or math.random(1, 1000000)
-    payload.Inverted = source.Inverted or false
-    payload.Type = source.Type or defaultType or "Skin"
-    return payload
+    refreshViewModels(nil, kind)
+    replicate("WeaponInventory")
 end
 
 pcall(function()
     local pdc = require(LocalPlayer.PlayerScripts.Controllers.PlayerDataController)
-
     local oldGet = pdc.Get
     pdc.Get = function(self, key, ...)
         local val = oldGet(self, key, ...)
-        if key == "CosmeticInventory" then
-            local prx = val or {}
-            return setmetatable(prx, {
-                __index = function(t, k)
-                    if CosmeticState.FakeOwned[k] then return true end
-                    return nil
-                end
-            })
-        end
-        if key == "WeaponInventory" or key == "FreeWeaponUnlockCheck" then
-            local inv = val or {}
-            if type(inv) ~= "table" then inv = {} end
-            local newInv = table.clone(inv)
-            for wName, isFake in pairs(CosmeticState.FakeWeapons) do
-                if isFake then
-                    local found = false
-                    for _, w in ipairs(newInv) do
-                        if w.Name == wName then found = true break end
-                    end
-                    if not found then
-                        table.insert(newInv, { Name = wName, Level = 1, XP = 0, IsFavorited = false })
-                    end
-                end
+        if key == "CosmeticInventory" and next(CosmeticState.FakeOwned) then
+            local out = table.clone(val or {})
+            for k, v in pairs(CosmeticState.FakeOwned) do
+                if v then out[k] = true end
             end
-            return newInv
+            return out
+        end
+        if (key == "WeaponInventory" or key == "FreeWeaponUnlockCheck") and type(val) == "table" then
+            local hasEquipped = next(CosmeticState.Equipped) ~= nil
+            local hasFake = next(CosmeticState.FakeWeapons) ~= nil
+            if hasEquipped or hasFake then
+                local out = table.clone(val)
+                for i, w in ipairs(out) do
+                    if type(w) == "table" and w.Name then
+                        out[i] = mergeEquipped(w, w.Name)
+                    end
+                end
+                for wName, isFake in pairs(CosmeticState.FakeWeapons) do
+                    if isFake then
+                        local found = false
+                        for _, w in ipairs(out) do
+                            if w.Name == wName then found = true break end
+                        end
+                        if not found then
+                            table.insert(out, mergeEquipped({ Name = wName, Level = 1, XP = 0, IsFavorited = false }, wName))
+                        end
+                    end
+                end
+                return out
+            end
         end
         return val
     end
-
-    local oldGetWeaponData = pdc.GetWeaponData
-    pdc.GetWeaponData = function(self, weaponName, ...)
-        local result = oldGetWeaponData(self, weaponName, ...)
-        if not result then
-            if CosmeticState.FakeWeapons[weaponName] then
-                result = { Name = weaponName, Level = 1, XP = 0, IsFavorited = false }
-            else
-                return nil
+    if type(pdc.GetWeaponData) == "function" then
+        local oldGWD = pdc.GetWeaponData
+        pdc.GetWeaponData = function(self, weaponName, ...)
+            local res = oldGWD(self, weaponName, ...)
+            if not res and CosmeticState.FakeWeapons[weaponName] then
+                res = { Name = weaponName, Level = 1, XP = 0, IsFavorited = false }
             end
+            if res then
+                return mergeEquipped(res, weaponName)
+            end
+            return res
         end
-        local cfg = CosmeticState.Equipped[weaponName]
-        if cfg then
-            local newResult = table.clone(result)
-            newResult.Name = weaponName
-            if cfg.Skin then
-                newResult.Skin = makeSafePayload(cfg.Skin, "Skin")
-            else
-                newResult.Skin = result.Skin
-            end
-            if cfg.Wrap then
-                newResult.Wrap = makeSafePayload(cfg.Wrap, "Wrap")
-            else
-                newResult.Wrap = result.Wrap
-            end
-            if cfg.Charm then
-                newResult.Charm = makeSafePayload(cfg.Charm, "Charm")
-            else
-                newResult.Charm = result.Charm
-            end
-            return newResult
-        end
-        return result
     end
 end)
 
 pcall(function()
     local ClientViewModel = require(LocalPlayer.PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter.ClientItem.ClientViewModel)
-    local oldNew = ClientViewModel.new
-    ClientViewModel.new = function(replicated, item)
-        local owner = item.ClientFighter and item.ClientFighter.Player
-        if owner == LocalPlayer and replicated and replicated[K_DATA] then
-            local cfg = CosmeticState.Equipped[item.Name]
-            if cfg then
-                if cfg.Skin and K_SKIN then
-                    local skin = makeSafePayload(cfg.Skin, "Skin")
-                    replicated[K_DATA][K_SKIN] = skin
-                    replicated[K_DATA][K_NAME] = skin.Name
-                end
-                if cfg.Wrap and K_WRAP then
-                    replicated[K_DATA][K_WRAP] = makeSafePayload(cfg.Wrap, "Wrap")
-                end
-                if cfg.Charm and K_CHARM then
-                    replicated[K_DATA][K_CHARM] = makeSafePayload(cfg.Charm, "Charm")
+    if not ClientViewModel._rivalsScNewHook then
+        ClientViewModel._rivalsScNewHook = true
+        local oldNew = ClientViewModel.new
+        ClientViewModel.new = function(item, replicated)
+            local owner = item and item.ClientFighter and item.ClientFighter.Player
+            if owner == LocalPlayer and type(replicated) == "table" then
+                if not getgenv()._refreshingItem[item] then
+                    local dataKey = getEnum("Data") or "Data"
+                    local copy = table.clone(replicated)
+                    if type(copy[dataKey]) == "table" then
+                        copy[dataKey] = table.clone(copy[dataKey])
+                    end
+                    getgenv()._vmOriginalPayload[item] = copy
+                    replicated = applyPayload(item.Name, replicated)
                 end
             end
+            local vm = oldNew(item, replicated)
+            if vm and owner == LocalPlayer and type(vm.Data) == "table" then
+                local cfg = CosmeticState.Equipped[item.Name]
+                if cfg and cfg.Wrap and type(vm._UpdateWrap) == "function" then
+                    task.spawn(function()
+                        if vm._destroyed then return end
+                        pcall(function() vm:_UpdateWrap() end)
+                        task.wait(0.1)
+                        if not vm._destroyed then
+                            pcall(function() vm:_UpdateWrap() end)
+                        end
+                    end)
+                end
+            end
+            return vm
         end
-        return oldNew(replicated, item)
+    end
+    if type(ClientViewModel.GetWrap) == "function" and not ClientViewModel._rivalsScWrapHook then
+        ClientViewModel._rivalsScWrapHook = true
+        local oldWrap = ClientViewModel.GetWrap
+        ClientViewModel.GetWrap = function(vm, ...)
+            local item = vm and vm.ClientItem
+            local name = item and item.Name
+            local owner = item and item.ClientFighter and item.ClientFighter.Player
+            if owner == LocalPlayer and name then
+                local cfg = CosmeticState.Equipped[name]
+                if cfg and cfg.Wrap then
+                    local resolved = resolveCosmetic(name, "Wrap")
+                    if resolved then return resolved end
+                end
+            end
+            return oldWrap(vm, ...)
+        end
     end
 end)
 
 pcall(function()
-    local origOwns = CosmeticLibrary.OwnsCosmetic
-    CosmeticLibrary.OwnsCosmetic = function(self, inventory, name, weapon)
-        if CosmeticState.FakeOwned[name] then return true end
-        return origOwns(self, inventory, name, weapon)
+    if type(CosmeticLibrary.OwnsCosmetic) == "function" and not CosmeticLibrary._rivalsScOwnsHook then
+        CosmeticLibrary._rivalsScOwnsHook = true
+        local oldOwns = CosmeticLibrary.OwnsCosmetic
+        CosmeticLibrary.OwnsCosmetic = function(self, inventory, name, weapon)
+            if CosmeticState.FakeOwned[name] then return true end
+            return oldOwns(self, inventory, name, weapon)
+        end
     end
 end)
 
@@ -347,7 +555,7 @@ stroke.Thickness = 1
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, 0, 0, 30)
 Title.BackgroundTransparency = 1
-Title.Text = "Insomnia Skin changer"
+Title.Text = "Insomnia Skinchanger"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 15
@@ -375,9 +583,14 @@ UnlockWeaponsBtn.Text = "Unlock All Weapons"
 UnlockWeaponsBtn.Parent = MainFrame
 Instance.new("UICorner", UnlockWeaponsBtn).CornerRadius = UDim.new(0, 4)
 UnlockWeaponsBtn.MouseButton1Click:Connect(function()
-    for name, data in pairs(ItemLibrary.Items) do
-        if not string.find(string.upper(name), "MISSING") then
+    for name in pairs(ItemLibrary.Items) do
+        if not string.find(string.upper(name), "MISSING", 1, true) then
             CosmeticState.FakeWeapons[name] = true
+        end
+    end
+    for name in pairs(CosmeticLibrary.Cosmetics) do
+        if not isNone(name) and not isRandom(name) then
+            CosmeticState.FakeOwned[name] = true
         end
     end
     SaveConfig()
@@ -481,16 +694,6 @@ TypeBtn.Parent = MainFrame
 Instance.new("UICorner", TypeBtn).CornerRadius = UDim.new(0, 4)
 Instance.new("UIPadding", TypeBtn).PaddingLeft = UDim.new(0, 8)
 
-local Arrow = Instance.new("TextLabel")
-Arrow.Size = UDim2.new(0, 20, 1, 0)
-Arrow.Position = UDim2.new(1, -25, 0, 0)
-Arrow.BackgroundTransparency = 1
-Arrow.Text = ">"
-Arrow.TextColor3 = Color3.fromRGB(255, 255, 255)
-Arrow.Font = Enum.Font.Gotham
-Arrow.TextSize = 14
-Arrow.Parent = TypeBtn
-
 local ResetBtn = Instance.new("TextButton")
 ResetBtn.Size = UDim2.new(1, -20, 0, 30)
 ResetBtn.Position = UDim2.new(0, 10, 0, 655)
@@ -534,15 +737,11 @@ local function MakeCard(parent, name, isWeapon, category)
             imageId = skinInfo.Image or skinInfo.ImageHighResolution
         else
             local info = CosmeticLibrary.Cosmetics[name]
-            if info then
-                imageId = info.Image or info.Icon
-            end
+            if info then imageId = info.Image or info.Icon end
         end
     else
         local info = CosmeticLibrary.Cosmetics[name]
-        if info then
-            imageId = info.Image or info.Icon
-        end
+        if info then imageId = info.Image or info.Icon end
     end
 
     if imageId then
@@ -559,9 +758,7 @@ local function MakeCard(parent, name, isWeapon, category)
             local ok, result = pcall(CosmeticViewportFrame.new, name)
             if ok and result then
                 local gui = result
-                if typeof(result) == "table" and result.Frame then
-                    gui = result.Frame
-                end
+                if typeof(result) == "table" and result.Frame then gui = result.Frame end
                 if typeof(gui) == "Instance" then
                     local clone = gui:Clone()
                     clone.Parent = previewHolder
@@ -569,13 +766,6 @@ local function MakeCard(parent, name, isWeapon, category)
                     clone.Position = UDim2.fromScale(0.5, 0.5)
                     clone.Size = UDim2.fromScale(1, 1)
                     clone.BackgroundTransparency = 1
-
-                    local vp = clone:FindFirstChildWhichIsA("ViewportFrame", true)
-                    if vp then
-                        vp.Ambient = Color3.fromRGB(220, 220, 220)
-                        vp.LightColor = Color3.fromRGB(255, 255, 255)
-                        vp.LightDirection = Vector3.new(-0.5, -1, -0.5)
-                    end
                 end
             else
                 local img = Instance.new("ImageLabel")
@@ -595,7 +785,6 @@ local function MakeCard(parent, name, isWeapon, category)
     lbl.Position = UDim2.new(0, 5, 0.75, 0)
     lbl.BackgroundTransparency = 1
     lbl.Text = name
-    lbl.TextScaled = false
     lbl.TextSize = 12
     lbl.TextWrapped = true
     lbl.TextColor3 = Color3.new(1, 1, 1)
@@ -649,7 +838,8 @@ TypeBtn.MouseButton1Click:Connect(function()
 end)
 
 ApplyAllBtn.MouseButton1Click:Connect(function()
-    ApplyToAll(currentCategory, selectedCosmetic)
+    ApplyAllWeapons(currentCategory, selectedCosmetic)
+    getgenv().RefreshGrid()
 end)
 
 ResetBtn.MouseButton1Click:Connect(function()
@@ -657,36 +847,35 @@ ResetBtn.MouseButton1Click:Connect(function()
         CosmeticState.Equipped[weapon] = nil
     end
     SaveConfig()
-    task.spawn(function()
-        local fc, fighter = GetLocalFighter()
-        if fc and fighter and fighter.EquippedItem then
-            local slot = fighter.EquippedSlot
-            pcall(function() fc:EquipItem(slot) end)
-        end
-    end)
+    refreshViewModels()
+    replicate("WeaponInventory")
     getgenv().RefreshGrid()
 end)
 
 getgenv().RefreshGrid = function()
     local cosmeticList = GetCosmeticList(currentCategory, currentWeapon, CosmeticFilter.Text)
     local lookup = {}
-    for _, name in ipairs(cosmeticList) do lookup[name] = true end
+    for _, name in ipairs(cosmeticList) do
+        lookup[name] = true
+    end
 
     for wName, card in pairs(weaponButtons) do
         card.Stroke.Enabled = (wName == currentWeapon)
     end
 
     for name, entry in pairs(cosmeticButtons) do
-        local visible = lookup[name] and entry.Info.Type == currentCategory
-        if name == "None" or name == "Random" then visible = lookup[name] end
+        local infoType = entry.Info.Type or "Skin"
+        local validWeapon = true
+        if currentCategory == "Skin" and entry.Info.ItemName ~= nil and entry.Info.ItemName ~= currentWeapon then
+            validWeapon = false
+        end
+        local visible = infoType == currentCategory and validWeapon and lookup[name] == true
         entry.Button.Visible = visible
         entry.Button.LayoutOrder = table.find(cosmeticList, name) or 0
-
         if visible then
-            local isEquipped = (CosmeticState.Equipped[currentWeapon]
+            local isEquipped = CosmeticState.Equipped[currentWeapon]
                 and CosmeticState.Equipped[currentWeapon][currentCategory]
-                and CosmeticState.Equipped[currentWeapon][currentCategory].Name == name)
-
+                and CosmeticState.Equipped[currentWeapon][currentCategory].Name == name
             entry.Stroke.Enabled = isEquipped
             entry.Dot.Visible = isEquipped
         end
@@ -722,12 +911,16 @@ MainFrame.InputBegan:Connect(function(input)
         dragStart = input.Position
         startPos = MainFrame.Position
         input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
         end)
     end
 end)
 MainFrame.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
 end)
 UserInputService.InputChanged:Connect(function(input)
     if input == dragInput and dragging then
@@ -738,6 +931,8 @@ end)
 
 LoadConfig()
 getgenv().RefreshGrid()
+refreshViewModels()
+replicate("WeaponInventory")
 
 getgenv().RefreshSkinchangerVisibility = function()
     if not ScreenGui then return end
