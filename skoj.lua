@@ -1,25 +1,24 @@
 if getgenv().enableueskinchanger == nil then
     getgenv().enableueskinchanger = true
 end
-
 getgenv().cosmetic_silent_load = getgenv().cosmetic_silent_load or false
 
-local Players           = game:GetService("Players")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService       = game:GetService("HttpService")
-local LocalPlayer       = Players.LocalPlayer
-local CoreGui           = game:GetService("CoreGui")
-local UserInputService  = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local LocalPlayer = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
 
-local ReplicatedClass  = require(ReplicatedStorage.Modules.ReplicatedClass)
-local CosmeticLibrary  = require(ReplicatedStorage.Modules.CosmeticLibrary)
-local ItemLibrary      = require(ReplicatedStorage.Modules.ItemLibrary)
+local ReplicatedClass = require(ReplicatedStorage.Modules.ReplicatedClass)
+local CosmeticLibrary = require(ReplicatedStorage.Modules.CosmeticLibrary)
+local ItemLibrary = require(ReplicatedStorage.Modules.ItemLibrary)
 
-local K_DATA   = ReplicatedClass:ToEnum("Data")
-local K_SKIN   = ReplicatedClass:ToEnum("Skin")
-local K_WRAP   = ReplicatedClass:ToEnum("Wrap")
-local K_CHARM  = ReplicatedClass:ToEnum("Charm")
-local K_NAME   = ReplicatedClass:ToEnum("Name")
+local K_DATA  = ReplicatedClass:ToEnum("Data")
+local K_SKIN  = ReplicatedClass:ToEnum("Skin")
+local K_WRAP  = ReplicatedClass:ToEnum("Wrap")
+local K_CHARM = ReplicatedClass:ToEnum("Charm")
+local K_NAME  = ReplicatedClass:ToEnum("Name")
 
 getgenv().CosmeticChanger = getgenv().CosmeticChanger or { Equipped = {}, FakeOwned = {}, FakeWeapons = {} }
 local CosmeticState = getgenv().CosmeticChanger
@@ -35,7 +34,7 @@ local function SaveConfig()
             Equipped = {},
             FakeOwned = CosmeticState.FakeOwned,
             FakeWeapons = CosmeticState.FakeWeapons,
-            enableueskinchanger = getgenv().enableueskinchanger
+            enableueskinchanger = getgenv().enableueskinchanger,
         }
         for weapon, cosmetics in pairs(CosmeticState.Equipped) do
             data.Equipped[weapon] = {}
@@ -53,11 +52,9 @@ local function LoadConfig()
     if not readfile or not isfile or not isfile(CONFIG_FILE) then return end
     pcall(function()
         local data = HttpService:JSONDecode(readfile(CONFIG_FILE))
-
         if data.enableueskinchanger ~= nil then
             getgenv().enableueskinchanger = data.enableueskinchanger
         end
-
         if data.Equipped then
             for weapon, cosmetics in pairs(data.Equipped) do
                 CosmeticState.Equipped[weapon] = {}
@@ -67,7 +64,7 @@ local function LoadConfig()
                         local clone = table.clone(base)
                         clone.Name = cData.Name
                         clone.Seed = cData.Seed or math.random(1, 1000000)
-                        clone.Inverted = cData.Inverted
+                        clone.Inverted = cData.Inverted or false
                         CosmeticState.Equipped[weapon][cType] = clone
                     end
                 end
@@ -120,6 +117,16 @@ local function CloneCosmetic(name, cosmeticType)
     return clone
 end
 
+local function BuildPayload(source)
+    if not source then return nil end
+    local payload = table.clone(source)
+    payload.Name = source.Name or payload.Name
+    payload.Seed = source.Seed or math.random(1, 1000000)
+    if payload.Inverted == nil then payload.Inverted = false end
+    payload.Type = payload.Type or "Skin"
+    return payload
+end
+
 local function GetFighterController()
     local ok, fc = pcall(function()
         return require(LocalPlayer.PlayerScripts.Controllers.FighterController)
@@ -138,17 +145,24 @@ local function GetLocalFighter()
     return fc, fighter
 end
 
-local function BuildSkinPayload(source)
-    if not source then return nil end
-    local payload = table.clone(source)
-    payload.Name = source.Name or payload.Name
-    payload.Seed = source.Seed or math.random(1, 1000000)
-    if payload.Inverted == nil then payload.Inverted = false end
-    payload.Type = payload.Type or "Skin"
-    return payload
+local function GetViewModelForItem(item)
+    if not item then return nil end
+    local vm = item.ViewModel
+    if not vm then
+        local ok, v = pcall(function()
+            if type(item.Get) == "function" then
+                local serial = item:Get("ViewModel")
+                if serial and serial.Name then
+                    return serial
+                end
+            end
+        end)
+        if ok then vm = v end
+    end
+    return vm
 end
 
-local function ApplyToEquippedWeapon(weaponName, cosmeticType)
+local function ApplyToEquipped(weaponName, cosmeticType)
     task.spawn(function()
         local fc, fighter = GetLocalFighter()
         if not fc or not fighter then return end
@@ -160,66 +174,66 @@ local function ApplyToEquippedWeapon(weaponName, cosmeticType)
         if item.Data then
             local itemData = item.Data
             if cfg and cfg.Skin and K_SKIN then
-                local skinData = BuildSkinPayload(cfg.Skin)
+                local skinData = BuildPayload(cfg.Skin)
                 itemData[K_SKIN] = skinData
                 itemData[K_NAME] = skinData.Name
             elseif K_SKIN then
                 itemData[K_SKIN] = nil
             end
-
             if cfg and cfg.Wrap and K_WRAP then
-                itemData[K_WRAP] = BuildSkinPayload(cfg.Wrap)
+                itemData[K_WRAP] = BuildPayload(cfg.Wrap)
             elseif K_WRAP then
                 itemData[K_WRAP] = nil
             end
-
             if cfg and cfg.Charm and K_CHARM then
-                itemData[K_CHARM] = BuildSkinPayload(cfg.Charm)
+                itemData[K_CHARM] = BuildPayload(cfg.Charm)
             elseif K_CHARM then
                 itemData[K_CHARM] = nil
             end
         end
 
-        local viewModel = item.ViewModel
-        if viewModel then
-            if viewModel[K_DATA] then
-                local data = viewModel[K_DATA]
+        local vm = GetViewModelForItem(item)
+        if vm and type(vm) == "table" then
+            if vm[K_DATA] then
+                local data = vm[K_DATA]
                 if cfg and cfg.Skin and K_SKIN then
-                    local skinData = BuildSkinPayload(cfg.Skin)
+                    local skinData = BuildPayload(cfg.Skin)
                     data[K_SKIN] = skinData
                     data[K_NAME] = skinData.Name
                 elseif K_SKIN then
                     data[K_SKIN] = nil
                 end
-
                 if cfg and cfg.Wrap and K_WRAP then
-                    data[K_WRAP] = BuildSkinPayload(cfg.Wrap)
+                    data[K_WRAP] = BuildPayload(cfg.Wrap)
                 elseif K_WRAP then
                     data[K_WRAP] = nil
                 end
-
                 if cfg and cfg.Charm and K_CHARM then
-                    data[K_CHARM] = BuildSkinPayload(cfg.Charm)
+                    data[K_CHARM] = BuildPayload(cfg.Charm)
                 elseif K_CHARM then
                     data[K_CHARM] = nil
                 end
             end
 
-            if type(viewModel._UpdateSkin) == "function" then
-                pcall(function() viewModel:_UpdateSkin() end)
+            if type(vm._UpdateSkin) == "function" then
+                pcall(function() vm:_UpdateSkin() end)
             end
-            if type(viewModel._UpdateWrap) == "function" then
-                pcall(function() viewModel:_UpdateWrap() end)
+            if type(vm._UpdateWrap) == "function" then
+                pcall(function() vm:_UpdateWrap() end)
             end
-            if type(viewModel._UpdateCharm) == "function" then
-                pcall(function() viewModel:_UpdateCharm() end)
+            if type(vm._UpdateCharm) == "function" then
+                pcall(function() vm:_UpdateCharm() end)
+            end
+            if type(vm._Rebuild) == "function" then
+                pcall(function() vm:_Rebuild() end)
             end
         end
 
-        local slot = fighter.EquippedSlot
-        if slot and type(fc.EquipItem) == "function" then
-            task.wait(0.05)
-            pcall(function() fc:EquipItem(slot) end)
+        if cfg and cfg.Skin and type(item.SetupItemVisual) == "function" then
+            pcall(function() item:SetupItemVisual() end)
+        end
+        if cfg and cfg.Skin and type(item.UpdateViewModel) == "function" then
+            pcall(function() item:UpdateViewModel() end)
         end
     end)
 end
@@ -241,7 +255,33 @@ local function SetWeaponCosmetic(weaponName, cosmeticType, cosmeticName)
     end
 
     SaveConfig()
-    ApplyToEquippedWeapon(weaponName, cosmeticType)
+    ApplyToEquipped(weaponName, cosmeticType)
+end
+
+local function ApplyToAll(cosmeticType, cosmeticName)
+    local weapons = GetWeaponList()
+    for _, weaponName in ipairs(weapons) do
+        if not CosmeticState.Equipped[weaponName] then CosmeticState.Equipped[weaponName] = {} end
+
+        if cosmeticName == "None" or cosmeticName == "" then
+            CosmeticState.Equipped[weaponName][cosmeticType] = nil
+        elseif cosmeticName == "Random" then
+            local list = GetCosmeticList(cosmeticType, weaponName, "")
+            local pick = list[math.random(3, #list)]
+            if pick then
+                CosmeticState.Equipped[weaponName][cosmeticType] = CloneCosmetic(pick, cosmeticType)
+            end
+        else
+            local cloned = CloneCosmetic(cosmeticName, cosmeticType)
+            if cloned then CosmeticState.Equipped[weaponName][cosmeticType] = cloned end
+        end
+    end
+    SaveConfig()
+    local fc, fighter = GetLocalFighter()
+    if fc and fighter and fighter.EquippedItem then
+        ApplyToEquipped(fighter.EquippedItem.Name, cosmeticType)
+    end
+    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
 end
 
 pcall(function()
@@ -294,7 +334,7 @@ pcall(function()
             local newResult = table.clone(result)
             newResult.Name = weaponName
             if cfg.Skin then
-                newResult.Skin = BuildSkinPayload(cfg.Skin)
+                newResult.Skin = BuildPayload(cfg.Skin)
             else
                 newResult.Skin = result.Skin
             end
@@ -315,15 +355,15 @@ pcall(function()
             local cfg = CosmeticState.Equipped[item.Name]
             if cfg then
                 if cfg.Skin and K_SKIN then
-                    local skin = BuildSkinPayload(cfg.Skin)
+                    local skin = BuildPayload(cfg.Skin)
                     replicated[K_DATA][K_SKIN] = skin
                     replicated[K_DATA][K_NAME] = skin.Name
                 end
                 if cfg.Wrap and K_WRAP then
-                    replicated[K_DATA][K_WRAP] = BuildSkinPayload(cfg.Wrap)
+                    replicated[K_DATA][K_WRAP] = BuildPayload(cfg.Wrap)
                 end
                 if cfg.Charm and K_CHARM then
-                    replicated[K_DATA][K_CHARM] = BuildSkinPayload(cfg.Charm)
+                    replicated[K_DATA][K_CHARM] = BuildPayload(cfg.Charm)
                 end
             end
         end
@@ -358,8 +398,8 @@ ScreenGui.Parent = CoreGui
 ScreenGui.Enabled = false
 
 local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 550, 0, 680)
-MainFrame.Position = UDim2.new(0.5, -275, 0.5, -340)
+MainFrame.Size = UDim2.new(0, 550, 0, 760)
+MainFrame.Position = UDim2.new(0.5, -275, 0.5, -380)
 MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
@@ -372,7 +412,7 @@ stroke.Thickness = 1
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, 0, 0, 30)
 Title.BackgroundTransparency = 1
-Title.Text = "Insomnia Skin changer (not all skins may work sorry)"
+Title.Text = "Insomnia Skin changer"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 15
@@ -424,9 +464,20 @@ LockAllBtn.MouseButton1Click:Connect(function()
     SaveConfig()
 end)
 
+local ApplyAllBtn = Instance.new("TextButton")
+ApplyAllBtn.Size = UDim2.new(1, -20, 0, 30)
+ApplyAllBtn.Position = UDim2.new(0, 10, 0, 95)
+ApplyAllBtn.BackgroundColor3 = Color3.fromRGB(30, 60, 30)
+ApplyAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ApplyAllBtn.Font = Enum.Font.GothamBold
+ApplyAllBtn.TextSize = 13
+ApplyAllBtn.Text = "Apply Current Cosmetic To All Weapons"
+ApplyAllBtn.Parent = MainFrame
+Instance.new("UICorner", ApplyAllBtn).CornerRadius = UDim.new(0, 4)
+
 local WeaponFilter = Instance.new("TextBox")
 WeaponFilter.Size = UDim2.new(1, -20, 0, 30)
-WeaponFilter.Position = UDim2.new(0, 10, 0, 105)
+WeaponFilter.Position = UDim2.new(0, 10, 0, 140)
 WeaponFilter.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
 WeaponFilter.TextColor3 = Color3.fromRGB(255, 255, 255)
 WeaponFilter.PlaceholderText = "weapon filter..."
@@ -441,7 +492,7 @@ Instance.new("UIPadding", WeaponFilter).PaddingLeft = UDim.new(0, 8)
 
 local WeaponScroll = Instance.new("ScrollingFrame")
 WeaponScroll.Size = UDim2.new(1, -20, 0, 165)
-WeaponScroll.Position = UDim2.new(0, 10, 0, 140)
+WeaponScroll.Position = UDim2.new(0, 10, 0, 175)
 WeaponScroll.BackgroundTransparency = 1
 WeaponScroll.BorderSizePixel = 0
 WeaponScroll.ScrollBarThickness = 2
@@ -455,7 +506,7 @@ WeaponLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local CosmeticFilter = Instance.new("TextBox")
 CosmeticFilter.Size = UDim2.new(1, -20, 0, 30)
-CosmeticFilter.Position = UDim2.new(0, 10, 0, 310)
+CosmeticFilter.Position = UDim2.new(0, 10, 0, 345)
 CosmeticFilter.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
 CosmeticFilter.TextColor3 = Color3.fromRGB(255, 255, 255)
 CosmeticFilter.PlaceholderText = "cosmetic filter..."
@@ -470,7 +521,7 @@ Instance.new("UIPadding", CosmeticFilter).PaddingLeft = UDim.new(0, 8)
 
 local CosmeticScroll = Instance.new("ScrollingFrame")
 CosmeticScroll.Size = UDim2.new(1, -20, 0, 225)
-CosmeticScroll.Position = UDim2.new(0, 10, 0, 345)
+CosmeticScroll.Position = UDim2.new(0, 10, 0, 380)
 CosmeticScroll.BackgroundTransparency = 1
 CosmeticScroll.BorderSizePixel = 0
 CosmeticScroll.ScrollBarThickness = 2
@@ -484,7 +535,7 @@ CosmeticLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local TypeBtn = Instance.new("TextButton")
 TypeBtn.Size = UDim2.new(1, -20, 0, 30)
-TypeBtn.Position = UDim2.new(0, 10, 0, 575)
+TypeBtn.Position = UDim2.new(0, 10, 0, 615)
 TypeBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
 TypeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 TypeBtn.Font = Enum.Font.GothamBold
@@ -507,7 +558,7 @@ Arrow.Parent = TypeBtn
 
 local ResetBtn = Instance.new("TextButton")
 ResetBtn.Size = UDim2.new(1, -20, 0, 30)
-ResetBtn.Position = UDim2.new(0, 10, 0, 635)
+ResetBtn.Position = UDim2.new(0, 10, 0, 655)
 ResetBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 ResetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 ResetBtn.Font = Enum.Font.Gotham
@@ -664,6 +715,10 @@ TypeBtn.MouseButton1Click:Connect(function()
     getgenv().RefreshGrid()
 end)
 
+ApplyAllBtn.MouseButton1Click:Connect(function()
+    ApplyToAll(currentCategory, selectedCosmetic)
+end)
+
 ResetBtn.MouseButton1Click:Connect(function()
     for weapon in pairs(CosmeticState.Equipped) do
         CosmeticState.Equipped[weapon] = nil
@@ -749,12 +804,10 @@ UserInputService.InputChanged:Connect(function(input)
 end)
 
 LoadConfig()
-
 getgenv().RefreshGrid()
 
 getgenv().RefreshSkinchangerVisibility = function()
     if not ScreenGui then return end
-
     local mainMenuVisible = true
     if Library then
         if Library.Unloaded ~= nil then
@@ -763,7 +816,6 @@ getgenv().RefreshSkinchangerVisibility = function()
             mainMenuVisible = Library.Window.Visible
         end
     end
-
     local toggleOn = (getgenv().enableueskinchanger == true)
     local silentBlocked = (getgenv().cosmetic_silent_load == true)
     ScreenGui.Enabled = (mainMenuVisible and toggleOn and not silentBlocked)
