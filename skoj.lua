@@ -61,7 +61,8 @@ local function LoadConfig()
                 for cType, cData in pairs(cosmetics) do
                     local base = CosmeticLibrary.Cosmetics[cData.Name]
                     if base then
-                        local clone = table.clone(base)
+                        local clone = {}
+                        for k, v in pairs(base) do clone[k] = v end
                         clone.Name = cData.Name
                         clone.Seed = cData.Seed or math.random(1, 1000000)
                         clone.Inverted = cData.Inverted or false
@@ -109,7 +110,8 @@ end
 local function CloneCosmetic(name, cosmeticType)
     local base = CosmeticLibrary.Cosmetics[name]
     if not base then return nil end
-    local clone = table.clone(base)
+    local clone = {}
+    for k, v in pairs(base) do clone[k] = v end
     clone.Name = name
     clone.Type = clone.Type or cosmeticType
     clone.Seed = clone.Seed or math.random(1, 1000000)
@@ -117,20 +119,8 @@ local function CloneCosmetic(name, cosmeticType)
     return clone
 end
 
-local function BuildPayload(source)
-    if not source then return nil end
-    local payload = table.clone(source)
-    payload.Name = source.Name or payload.Name
-    payload.Seed = source.Seed or math.random(1, 1000000)
-    if payload.Inverted == nil then payload.Inverted = false end
-    payload.Type = payload.Type or "Skin"
-    return payload
-end
-
 local function GetFighterController()
-    local ok, fc = pcall(function()
-        return require(LocalPlayer.PlayerScripts.Controllers.FighterController)
-    end)
+    local ok, fc = pcall(require, LocalPlayer.PlayerScripts.Controllers.FighterController)
     return ok and fc or nil
 end
 
@@ -145,95 +135,24 @@ local function GetLocalFighter()
     return fc, fighter
 end
 
-local function GetViewModelForItem(item)
-    if not item then return nil end
-    local vm = item.ViewModel
-    if not vm then
-        local ok, v = pcall(function()
-            if type(item.Get) == "function" then
-                local serial = item:Get("ViewModel")
-                if serial and serial.Name then
-                    return serial
-                end
-            end
-        end)
-        if ok then vm = v end
-    end
-    return vm
-end
-
-local function ApplyToEquipped(weaponName, cosmeticType)
+local function ApplyToEquipped(weaponName)
     task.spawn(function()
         local fc, fighter = GetLocalFighter()
         if not fc or not fighter then return end
         local item = fighter.EquippedItem
         if not item or item.Name ~= weaponName then return end
 
-        local cfg = CosmeticState.Equipped[weaponName]
-
-        if item.Data then
-            local itemData = item.Data
-            if cfg and cfg.Skin and K_SKIN then
-                local skinData = BuildPayload(cfg.Skin)
-                itemData[K_SKIN] = skinData
-                itemData[K_NAME] = skinData.Name
-            elseif K_SKIN then
-                itemData[K_SKIN] = nil
-            end
-            if cfg and cfg.Wrap and K_WRAP then
-                itemData[K_WRAP] = BuildPayload(cfg.Wrap)
-            elseif K_WRAP then
-                itemData[K_WRAP] = nil
-            end
-            if cfg and cfg.Charm and K_CHARM then
-                itemData[K_CHARM] = BuildPayload(cfg.Charm)
-            elseif K_CHARM then
-                itemData[K_CHARM] = nil
-            end
+        if item.ViewModel and type(item.ViewModel._UpdateWrap) == "function" then
+            pcall(function() item.ViewModel:_UpdateWrap() end)
         end
-
-        local vm = GetViewModelForItem(item)
-        if vm and type(vm) == "table" then
-            if vm[K_DATA] then
-                local data = vm[K_DATA]
-                if cfg and cfg.Skin and K_SKIN then
-                    local skinData = BuildPayload(cfg.Skin)
-                    data[K_SKIN] = skinData
-                    data[K_NAME] = skinData.Name
-                elseif K_SKIN then
-                    data[K_SKIN] = nil
-                end
-                if cfg and cfg.Wrap and K_WRAP then
-                    data[K_WRAP] = BuildPayload(cfg.Wrap)
-                elseif K_WRAP then
-                    data[K_WRAP] = nil
-                end
-                if cfg and cfg.Charm and K_CHARM then
-                    data[K_CHARM] = BuildPayload(cfg.Charm)
-                elseif K_CHARM then
-                    data[K_CHARM] = nil
-                end
-            end
-
-            if type(vm._UpdateSkin) == "function" then
-                pcall(function() vm:_UpdateSkin() end)
-            end
-            if type(vm._UpdateWrap) == "function" then
-                pcall(function() vm:_UpdateWrap() end)
-            end
-            if type(vm._UpdateCharm) == "function" then
-                pcall(function() vm:_UpdateCharm() end)
-            end
-            if type(vm._Rebuild) == "function" then
-                pcall(function() vm:_Rebuild() end)
-            end
+        if item.ViewModel and type(item.ViewModel._UpdateCharm) == "function" then
+            pcall(function() item.ViewModel:_UpdateCharm() end)
         end
-
-        if cfg and cfg.Skin and type(item.SetupItemVisual) == "function" then
+        if type(item.ViewModel) == "table" and type(item.ViewModel._UpdateSkin) == "function" then
+            pcall(function() item.ViewModel:_UpdateSkin() end)
+        end
+        if type(item.SetupItemVisual) == "function" then
             pcall(function() item:SetupItemVisual() end)
-        end
-        if cfg and cfg.Skin and type(item.UpdateViewModel) == "function" then
-            pcall(function() item:UpdateViewModel() end)
         end
     end)
 end
@@ -255,14 +174,13 @@ local function SetWeaponCosmetic(weaponName, cosmeticType, cosmeticName)
     end
 
     SaveConfig()
-    ApplyToEquipped(weaponName, cosmeticType)
+    ApplyToEquipped(weaponName)
 end
 
 local function ApplyToAll(cosmeticType, cosmeticName)
     local weapons = GetWeaponList()
     for _, weaponName in ipairs(weapons) do
         if not CosmeticState.Equipped[weaponName] then CosmeticState.Equipped[weaponName] = {} end
-
         if cosmeticName == "None" or cosmeticName == "" then
             CosmeticState.Equipped[weaponName][cosmeticType] = nil
         elseif cosmeticName == "Random" then
@@ -279,9 +197,20 @@ local function ApplyToAll(cosmeticType, cosmeticName)
     SaveConfig()
     local fc, fighter = GetLocalFighter()
     if fc and fighter and fighter.EquippedItem then
-        ApplyToEquipped(fighter.EquippedItem.Name, cosmeticType)
+        ApplyToEquipped(fighter.EquippedItem.Name)
     end
     if getgenv().RefreshGrid then getgenv().RefreshGrid() end
+end
+
+local function makeSafePayload(source, defaultType)
+    if not source then return nil end
+    local payload = {}
+    for k, v in pairs(source) do payload[k] = v end
+    payload.Name = source.Name
+    payload.Seed = source.Seed or math.random(1, 1000000)
+    payload.Inverted = source.Inverted or false
+    payload.Type = source.Type or defaultType or "Skin"
+    return payload
 end
 
 pcall(function()
@@ -334,12 +263,20 @@ pcall(function()
             local newResult = table.clone(result)
             newResult.Name = weaponName
             if cfg.Skin then
-                newResult.Skin = BuildPayload(cfg.Skin)
+                newResult.Skin = makeSafePayload(cfg.Skin, "Skin")
             else
                 newResult.Skin = result.Skin
             end
-            newResult.Wrap = cfg.Wrap or result.Wrap
-            newResult.Charm = cfg.Charm or result.Charm
+            if cfg.Wrap then
+                newResult.Wrap = makeSafePayload(cfg.Wrap, "Wrap")
+            else
+                newResult.Wrap = result.Wrap
+            end
+            if cfg.Charm then
+                newResult.Charm = makeSafePayload(cfg.Charm, "Charm")
+            else
+                newResult.Charm = result.Charm
+            end
             return newResult
         end
         return result
@@ -355,15 +292,15 @@ pcall(function()
             local cfg = CosmeticState.Equipped[item.Name]
             if cfg then
                 if cfg.Skin and K_SKIN then
-                    local skin = BuildPayload(cfg.Skin)
+                    local skin = makeSafePayload(cfg.Skin, "Skin")
                     replicated[K_DATA][K_SKIN] = skin
                     replicated[K_DATA][K_NAME] = skin.Name
                 end
                 if cfg.Wrap and K_WRAP then
-                    replicated[K_DATA][K_WRAP] = BuildPayload(cfg.Wrap)
+                    replicated[K_DATA][K_WRAP] = makeSafePayload(cfg.Wrap, "Wrap")
                 end
                 if cfg.Charm and K_CHARM then
-                    replicated[K_DATA][K_CHARM] = BuildPayload(cfg.Charm)
+                    replicated[K_DATA][K_CHARM] = makeSafePayload(cfg.Charm, "Charm")
                 end
             end
         end
@@ -381,9 +318,7 @@ end)
 
 local CosmeticViewportFrame
 do
-    local ok, mod = pcall(function()
-        return require(LocalPlayer.PlayerScripts.Modules.CosmeticViewportFrame)
-    end)
+    local ok, mod = pcall(require, LocalPlayer.PlayerScripts.Modules.CosmeticViewportFrame)
     if ok then CosmeticViewportFrame = mod end
 end
 
@@ -621,9 +556,7 @@ local function MakeCard(parent, name, isWeapon, category)
         img.Parent = previewHolder
     elseif CosmeticViewportFrame then
         task.spawn(function()
-            local ok, result = pcall(function()
-                return CosmeticViewportFrame.new(name)
-            end)
+            local ok, result = pcall(CosmeticViewportFrame.new, name)
             if ok and result then
                 local gui = result
                 if typeof(result) == "table" and result.Frame then
