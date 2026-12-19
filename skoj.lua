@@ -24,8 +24,8 @@ local K_NAME   = ReplicatedClass:ToEnum("Name")
 getgenv().CosmeticChanger = getgenv().CosmeticChanger or { Equipped = {}, FakeOwned = {}, FakeWeapons = {} }
 local CosmeticState = getgenv().CosmeticChanger
 
-local CONFIG_FOLDER = "Insomnia/Skinchanger"
-local CONFIG_FILE = "Insomnia/Skinchanger/InsomniaUnlockall.json"
+local CONFIG_FOLDER = "Sleepless/Skinchanger"
+local CONFIG_FILE = "Sleepless/Skinchanger/SleeplessaSkinchanger.json"
 
 local function SaveConfig()
     if not writefile then return end
