@@ -55,6 +55,21 @@ local function isRandom(name)
     return name == "Random" or name == "RANDOM_COSMETIC"
 end
 
+local function resolvesskinObj(skinObj)
+    if type(skinObj) ~= "table" then return false end
+    local name = skinObj.Name
+    if type(name) ~= "string" or name == "" then return false end
+    if not ItemLibrary.ViewModels then return false end
+    return ItemLibrary.ViewModels[name] ~= nil
+end
+
+local function isValidSkinName(name)
+    if isNone(name) or isRandom(name) then return true end
+    if type(name) ~= "string" or name == "" then return false end
+    if not ItemLibrary.ViewModels then return false end
+    return ItemLibrary.ViewModels[name] ~= nil
+end
+
 local function SaveConfig()
     if not writefile then return end
     pcall(function()
@@ -95,6 +110,9 @@ local function cloneCosmetic(name, cosmeticType, opts)
     end
     local base = CosmeticLibrary.Cosmetics[name]
     if not base then return nil end
+    if cosmeticType == "Skin" and not isValidSkinName(name) then
+        return nil
+    end
     local clone = table.clone(base)
     clone.Name = name
     clone.Type = clone.Type or cosmeticType
@@ -163,6 +181,9 @@ local function GetCosmeticList(category, weaponName, searchText)
                 if info.ItemName ~= nil and info.ItemName ~= weaponName then
                     valid = false
                 end
+                if valid and not isValidSkinName(name) then
+                    valid = false
+                end
             end
             if valid and (filter == "" or string.find(string.lower(name), filter, 1, true)) then
                 table.insert(list, name)
@@ -195,7 +216,9 @@ local function resolveCosmetic(weaponName, kind)
         local pool = {}
         for _, v in ipairs(list) do
             if not isNone(v) and not isRandom(v) then
-                table.insert(pool, v)
+                if kind ~= "Skin" or isValidSkinName(v) then
+                    table.insert(pool, v)
+                end
             end
         end
         if #pool == 0 then return nil end
@@ -206,6 +229,9 @@ local function resolveCosmetic(weaponName, kind)
         })
         resolvedMap[kind] = { source = entry, value = cloned }
         return cloned
+    end
+    if kind == "Skin" and not isValidSkinName(entry.Name) then
+        return nil
     end
     return entry
 end
@@ -244,19 +270,25 @@ local function applyPayload(weaponName, payload)
         if entry then
             local resolved = resolveCosmetic(weaponName, kind)
             local enumKey = toEnum(kind)
+            local nameKey = toEnum("Name")
             if newData == nil then
                 newData = table.clone(data)
             end
             if resolved then
-                newData[enumKey] = resolved
                 if kind == "Skin" then
-                    local nameKey = toEnum("Name")
-                    newData[nameKey] = resolved.Name
+                    if resolvesskinObj(resolved) then
+                        newData[enumKey] = resolved
+                        newData[nameKey] = resolved.Name
+                    else
+                        newData[enumKey] = nil
+                        newData[nameKey] = weaponName
+                    end
+                else
+                    newData[enumKey] = resolved
                 end
             else
                 newData[enumKey] = nil
                 if kind == "Skin" then
-                    local nameKey = toEnum("Name")
                     newData[nameKey] = weaponName
                 end
             end
@@ -310,14 +342,13 @@ local function getOrStoreOriginalPayload(item, replicated)
 end
 
 local function createViewModelForItem(item, payload)
-    local vm = item.ViewModel
     local method = item._CreateViewModel or item.CreateViewModel
     local ok, newVM = false, nil
     local prevIdentity = getthreadidentity and getthreadidentity() or nil
     if setthreadidentity then pcall(setthreadidentity, 2) end
     if type(method) == "function" then
         ok, newVM = pcall(method, item, payload)
-        if (not ok or not newVM) then
+        if not ok or not newVM then
             ok, newVM = pcall(method, payload, item)
         end
         if not ok or not newVM then
@@ -326,7 +357,7 @@ local function createViewModelForItem(item, payload)
             end)
         end
     end
-    if (not ok or not newVM) then
+    if not ok or not newVM then
         local okReq, ClientViewModel = pcall(require, LocalPlayer.PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter.ClientItem.ClientViewModel)
         if okReq and ClientViewModel and type(ClientViewModel.new) == "function" then
             ok, newVM = pcall(ClientViewModel.new, payload, item)
@@ -380,8 +411,25 @@ local function refreshViewModel(viewModel, kind)
     end
     getgenv()._refreshingItem[item] = true
     local newVM = createViewModelForItem(item, newPayload)
-    getgenv()._refreshingItem[item] = nil
-    if not newVM then return end
+    if not newVM then
+        getgenv()._refreshingItem[item] = nil
+        local fallbackPayload = applyPayload(item.Name, orig)
+        local fbData = getDataTable(fallbackPayload)
+        if type(fbData) == "table" then
+            local nameKey = toEnum("Name")
+            fbData[toEnum("Skin")] = nil
+            fbData[nameKey] = item.Name
+            local ok2, vm2 = pcall(createViewModelForItem, item, fallbackPayload)
+            if ok2 and vm2 then
+                newVM = vm2
+            end
+        end
+        if not newVM then
+            return
+        end
+    else
+        getgenv()._refreshingItem[item] = nil
+    end
     if type(viewModel.Destroy) == "function" then
         pcall(function()
             viewModel:Destroy()
@@ -479,7 +527,16 @@ pcall(function()
                         local cfg = CosmeticState.Equipped[w.Name]
                         if cfg then
                             local nw = table.clone(w)
-                            if cfg.Skin then nw.Skin = resolveCosmetic(w.Name, "Skin") else nw.Skin = w.Skin end
+                            if cfg.Skin then
+                                local res = resolveCosmetic(w.Name, "Skin")
+                                if res and resolvesskinObj(res) then
+                                    nw.Skin = res
+                                else
+                                    nw.Skin = w.Skin
+                                end
+                            else
+                                nw.Skin = w.Skin
+                            end
                             if cfg.Wrap then nw.Wrap = resolveCosmetic(w.Name, "Wrap") else nw.Wrap = w.Wrap end
                             if cfg.Charm then nw.Charm = resolveCosmetic(w.Name, "Charm") else nw.Charm = w.Charm end
                             out[i] = nw
@@ -503,7 +560,16 @@ pcall(function()
                 if cfg then
                     local nw = table.clone(res)
                     nw.Name = weaponName
-                    if cfg.Skin then nw.Skin = resolveCosmetic(weaponName, "Skin") else nw.Skin = res.Skin end
+                    if cfg.Skin then
+                        local resolved = resolveCosmetic(weaponName, "Skin")
+                        if resolved and resolvesskinObj(resolved) then
+                            nw.Skin = resolved
+                        else
+                            nw.Skin = res.Skin
+                        end
+                    else
+                        nw.Skin = res.Skin
+                    end
                     if cfg.Wrap then nw.Wrap = resolveCosmetic(weaponName, "Wrap") else nw.Wrap = res.Wrap end
                     if cfg.Charm then nw.Charm = resolveCosmetic(weaponName, "Charm") else nw.Charm = res.Charm end
                     return nw
@@ -528,36 +594,43 @@ pcall(function()
             if owner == LocalPlayer and type(replicated) == "table" then
                 if not getgenv()._refreshingItem[item] then
                     getOrStoreOriginalPayload(item, replicated)
-                    replicated = applyPayload(item.Name, replicated)
-                else
-                    replicated = applyPayload(item.Name, replicated)
                 end
+                replicated = applyPayload(item.Name, replicated)
             end
-            local vm = oldNew(replicated, item)
-            if vm and owner == LocalPlayer then
-                local cfg = CosmeticState.Equipped[item.Name]
-                if cfg and cfg.Skin then
-                    local res = resolveCosmetic(item.Name, "Skin")
-                    if res and res.Name then
-                        pcall(function()
-                            vm.Name = res.Name
-                        end)
+            local ok, vm = pcall(oldNew, replicated, item)
+            if ok and vm then
+                if owner == LocalPlayer and vm then
+                    local cfg = CosmeticState.Equipped[item.Name]
+                    if cfg and cfg.Skin then
+                        local res = resolveCosmetic(item.Name, "Skin")
+                        if res and res.Name and resolvesskinObj(res) then
+                            pcall(function()
+                                vm.Name = res.Name
+                            end)
+                        end
                     end
+                    task.spawn(function()
+                        if vm._destroyed then return end
+                        local prevId = getthreadidentity and getthreadidentity() or nil
+                        if setthreadidentity then pcall(setthreadidentity, 2) end
+                        if type(vm._UpdateWrap) == "function" then
+                            pcall(function() vm:_UpdateWrap() end)
+                        end
+                        if type(vm._UpdateCharm) == "function" then
+                            pcall(function() vm:_UpdateCharm() end)
+                        end
+                        if prevId and setthreadidentity then pcall(setthreadidentity, prevId) end
+                    end)
                 end
-                task.spawn(function()
-                    if vm._destroyed then return end
-                    local prevId = getthreadidentity and getthreadidentity() or nil
-                    if setthreadidentity then pcall(setthreadidentity, 2) end
-                    if type(vm._UpdateWrap) == "function" then
-                        pcall(function() vm:_UpdateWrap() end)
-                    end
-                    if type(vm._UpdateCharm) == "function" then
-                        pcall(function() vm:_UpdateCharm() end)
-                    end
-                    if prevId and setthreadidentity then pcall(setthreadidentity, prevId) end
-                end)
+                return vm
             end
-            return vm
+            local orig = getgenv()._vmOriginalPayload[item]
+            if orig and orig ~= replicated then
+                local ok2, vm2 = pcall(oldNew, orig, item)
+                if ok2 and vm2 then return vm2 end
+            end
+            if ok then return vm end
+            return nil
         end
     end
     if type(ClientViewModel.GetWrap) == "function" and not ClientViewModel._rivalsScWrapHook then
@@ -900,13 +973,15 @@ for _, weaponName in ipairs(weaponList) do
 end
 
 for name, info in pairs(CosmeticLibrary.Cosmetics) do
-    local card = MakeCard(CosmeticScroll, name, false, info.Type or "Skin")
-    card.Button.MouseButton1Click:Connect(function()
-        selectedCosmetic = name
-        SetWeaponCosmetic(currentWeapon, currentCategory, name)
-        getgenv().RefreshGrid()
-    end)
-    cosmeticButtons[name] = { Button = card.Button, Stroke = card.Stroke, Dot = card.Dot, Info = info }
+    if info.Type ~= "Skin" or isValidSkinName(name) then
+        local card = MakeCard(CosmeticScroll, name, false, info.Type or "Skin")
+        card.Button.MouseButton1Click:Connect(function()
+            selectedCosmetic = name
+            SetWeaponCosmetic(currentWeapon, currentCategory, name)
+            getgenv().RefreshGrid()
+        end)
+        cosmeticButtons[name] = { Button = card.Button, Stroke = card.Stroke, Dot = card.Dot, Info = info }
+    end
 end
 
 local types = { "Skin", "Wrap", "Charm" }
@@ -948,8 +1023,13 @@ getgenv().RefreshGrid = function()
     for name, entry in pairs(cosmeticButtons) do
         local infoType = entry.Info.Type or "Skin"
         local validWeapon = true
-        if currentCategory == "Skin" and entry.Info.ItemName ~= nil and entry.Info.ItemName ~= currentWeapon then
-            validWeapon = false
+        if currentCategory == "Skin" then
+            if entry.Info.ItemName ~= nil and entry.Info.ItemName ~= currentWeapon then
+                validWeapon = false
+            end
+            if not isValidSkinName(name) then
+                validWeapon = false
+            end
         end
         local visible = infoType == currentCategory and validWeapon and lookup[name] == true
         entry.Button.Visible = visible
