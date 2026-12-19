@@ -116,33 +116,128 @@ local function CloneCosmetic(name, cosmeticType)
     clone.Name = name
     clone.Type = clone.Type or cosmeticType
     clone.Seed = clone.Seed or math.random(1, 1000000)
+    if clone.Inverted == nil then clone.Inverted = false end
     return clone
+end
+
+local function GetFighterController()
+    local ok, fc = pcall(function()
+        return require(LocalPlayer.PlayerScripts.Controllers.FighterController)
+    end)
+    return ok and fc or nil
+end
+
+local function GetLocalFighter()
+    local fc = GetFighterController()
+    if not fc then return nil, nil end
+    local fighter = fc.LocalFighter
+    if not fighter then
+        local ok, f = pcall(function() return fc:GetFighter(LocalPlayer) end)
+        if ok then fighter = f end
+    end
+    return fc, fighter
 end
 
 local function ApplyToEquippedWeapon(weaponName, cosmeticType)
     task.spawn(function()
-        local fc = require(LocalPlayer.PlayerScripts.Controllers.FighterController)
-        local fighter = fc and fc.LocalFighter
-        if not (fighter and fighter.EquippedItem and fighter.EquippedItem.Name == weaponName) then
-            return
-        end
+        local fc, fighter = GetLocalFighter()
+        if not fc or not fighter then return end
         local item = fighter.EquippedItem
-        if cosmeticType == "Wrap" and item.ViewModel then
-            if item.ViewModel._wrap_model then
-                pcall(function() item.ViewModel._wrap_model:Destroy() end)
-                item.ViewModel._wrap_model = nil
+        if not item or item.Name ~= weaponName then return end
+
+        local cfg = CosmeticState.Equipped[weaponName]
+
+        pcall(function()
+            local ClientViewModel = require(LocalPlayer.PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter.ClientItem.ClientViewModel)
+            local viewModel = item.ViewModel
+            if not viewModel then return end
+
+            if viewModel._view_model then
+                pcall(function() viewModel._view_model:Destroy() end)
+                viewModel._view_model = nil
             end
-            if type(item.ViewModel._UpdateWrap) == "function" then
-                pcall(function() item.ViewModel:_UpdateWrap() end)
+
+            if cfg and cfg.Skin and K_SKIN then
+                local skinData = table.clone(cfg.Skin)
+                skinData.Name = cfg.Skin.Name
+                skinData.Seed = cfg.Skin.Seed or math.random(1, 1000000)
+                skinData.Inverted = cfg.Skin.Inverted or false
+                skinData.Type = skinData.Type or "Skin"
+                if viewModel[K_DATA] then
+                    viewModel[K_DATA][K_SKIN] = skinData
+                    viewModel[K_DATA][K_NAME] = skinData.Name
+                end
+            elseif viewModel[K_DATA] and K_SKIN then
+                viewModel[K_DATA][K_SKIN] = nil
+                viewModel[K_DATA][K_NAME] = nil
             end
-        elseif cosmeticType == "Skin" then
-            if item.IsEquipped then
-                local slot = fc:GetFighter(LocalPlayer).EquippedSlot
+
+            if cfg and cfg.Wrap and K_WRAP then
+                local wrapData = table.clone(cfg.Wrap)
+                wrapData.Name = cfg.Wrap.Name
+                wrapData.Seed = cfg.Wrap.Seed or math.random(1, 1000000)
+                wrapData.Inverted = cfg.Wrap.Inverted or false
+                if viewModel[K_DATA] then
+                    viewModel[K_DATA][K_WRAP] = wrapData
+                end
+            elseif viewModel[K_DATA] and K_WRAP then
+                viewModel[K_DATA][K_WRAP] = nil
+            end
+
+            if cfg and cfg.Charm and K_CHARM then
+                local charmData = table.clone(cfg.Charm)
+                charmData.Name = cfg.Charm.Name
+                charmData.Seed = cfg.Charm.Seed or math.random(1, 1000000)
+                charmData.Inverted = cfg.Charm.Inverted or false
+                if viewModel[K_DATA] then
+                    viewModel[K_DATA][K_CHARM] = charmData
+                end
+            elseif viewModel[K_DATA] and K_CHARM then
+                viewModel[K_DATA][K_CHARM] = nil
+            end
+
+            if type(viewModel._UpdateSkin) == "function" then
+                pcall(function() viewModel:_UpdateSkin() end)
+            end
+            if type(viewModel._UpdateWrap) == "function" then
+                pcall(function() viewModel:_UpdateWrap() end)
+            end
+            if type(viewModel._UpdateCharm) == "function" then
+                pcall(function() viewModel:_UpdateCharm() end)
+            end
+            if type(viewModel._Rebuild) == "function" then
+                pcall(function() viewModel:_Rebuild() end)
+            end
+            if type(viewModel.Refresh) == "function" then
+                pcall(function() viewModel:Refresh() end)
+            end
+        end)
+
+        pcall(function()
+            if item.Data then
+                local itemData = item.Data
+                if cfg and cfg.Skin and K_SKIN then
+                    local skinData = table.clone(cfg.Skin)
+                    skinData.Name = cfg.Skin.Name
+                    skinData.Seed = cfg.Skin.Seed or math.random(1, 1000000)
+                    skinData.Inverted = cfg.Skin.Inverted or false
+                    skinData.Type = skinData.Type or "Skin"
+                    itemData[K_SKIN] = skinData
+                    itemData[K_NAME] = skinData.Name
+                end
+                if cfg and cfg.Wrap and K_WRAP then
+                    itemData[K_WRAP] = table.clone(cfg.Wrap)
+                end
+                if cfg and cfg.Charm and K_CHARM then
+                    itemData[K_CHARM] = table.clone(cfg.Charm)
+                end
+            end
+        end)
+
+        if cosmeticType == "Skin" then
+            local slot = fighter.EquippedSlot
+            if slot and type(fc.EquipItem) == "function" then
                 pcall(function() fc:EquipItem(slot) end)
-            end
-        elseif cosmeticType == "Charm" and item.ViewModel then
-            if type(item.ViewModel._UpdateCharm) == "function" then
-                pcall(function() item.ViewModel:_UpdateCharm() end)
             end
         end
     end)
@@ -211,7 +306,16 @@ pcall(function()
         if cfg then
             local newResult = table.clone(result)
             newResult.Name = weaponName
-            newResult.Skin = cfg.Skin or result.Skin
+            if cfg.Skin then
+                local skin = table.clone(cfg.Skin)
+                skin.Name = cfg.Skin.Name
+                skin.Seed = cfg.Skin.Seed or math.random(1, 1000000)
+                skin.Inverted = cfg.Skin.Inverted or false
+                skin.Type = skin.Type or "Skin"
+                newResult.Skin = skin
+            else
+                newResult.Skin = result.Skin
+            end
             newResult.Wrap = cfg.Wrap or result.Wrap
             newResult.Charm = cfg.Charm or result.Charm
             return newResult
@@ -228,9 +332,29 @@ pcall(function()
         if owner == LocalPlayer and replicated and replicated[K_DATA] then
             local cfg = CosmeticState.Equipped[item.Name]
             if cfg then
-                if cfg.Skin and K_SKIN then replicated[K_DATA][K_SKIN] = cfg.Skin replicated[K_DATA][K_NAME] = cfg.Skin.Name end
-                if cfg.Wrap and K_WRAP then replicated[K_DATA][K_WRAP] = cfg.Wrap end
-                if cfg.Charm and K_CHARM then replicated[K_DATA][K_CHARM] = cfg.Charm end
+                if cfg.Skin and K_SKIN then
+                    local skin = table.clone(cfg.Skin)
+                    skin.Name = cfg.Skin.Name
+                    skin.Seed = cfg.Skin.Seed or math.random(1, 1000000)
+                    skin.Inverted = cfg.Skin.Inverted or false
+                    skin.Type = skin.Type or "Skin"
+                    replicated[K_DATA][K_SKIN] = skin
+                    replicated[K_DATA][K_NAME] = skin.Name
+                end
+                if cfg.Wrap and K_WRAP then
+                    local wrap = table.clone(cfg.Wrap)
+                    wrap.Name = cfg.Wrap.Name
+                    wrap.Seed = cfg.Wrap.Seed or math.random(1, 1000000)
+                    wrap.Inverted = cfg.Wrap.Inverted or false
+                    replicated[K_DATA][K_WRAP] = wrap
+                end
+                if cfg.Charm and K_CHARM then
+                    local charm = table.clone(cfg.Charm)
+                    charm.Name = cfg.Charm.Name
+                    charm.Seed = cfg.Charm.Seed or math.random(1, 1000000)
+                    charm.Inverted = cfg.Charm.Inverted or false
+                    replicated[K_DATA][K_CHARM] = charm
+                end
             end
         end
         return oldNew(replicated, item)
@@ -576,10 +700,9 @@ ResetBtn.MouseButton1Click:Connect(function()
     end
     SaveConfig()
     task.spawn(function()
-        local fc = require(LocalPlayer.PlayerScripts.Controllers.FighterController)
-        local fighter = fc and fc.LocalFighter
-        if fighter and fighter.EquippedItem then
-            local slot = fc:GetFighter(LocalPlayer).EquippedSlot
+        local fc, fighter = GetLocalFighter()
+        if fc and fighter and fighter.EquippedItem then
+            local slot = fighter.EquippedSlot
             pcall(function() fc:EquipItem(slot) end)
         end
     end)
