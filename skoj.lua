@@ -370,6 +370,24 @@ local function rebuildstowed(item)
     end
 end
 
+local function syncFirstPersonBody()
+    local char = LocalPlayer.Character
+    local cam = workspace.CurrentCamera
+    if not char or not cam then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+    local firstPerson = cam.CameraSubject == hum and cam.CameraType == Enum.CameraType.Custom
+        and (cam.CFrame.Position - root.Position).Magnitude < 3
+    for _, obj in ipairs(char:GetDescendants()) do
+        if obj:IsA("BasePart") and obj.Name ~= "CustomMesh" and not obj:FindFirstAncestor("CustomMesh") then
+            obj.LocalTransparencyModifier = firstPerson and 1 or 0
+        elseif (obj:IsA("Decal") or obj:IsA("Texture")) and not obj:FindFirstAncestor("CustomMesh") then
+            obj.Transparency = firstPerson and 1 or 0
+        end
+    end
+end
+
 local function refreshViewModel(viewModel, kind)
     if not viewModel or viewModel._destroyed then return end
     local item = viewModel.ClientItem
@@ -392,6 +410,8 @@ local function refreshViewModel(viewModel, kind)
     local curName = curData and getField(curData, "Name")
     local curWrap = curData and getField(curData, "Wrap")
     local curCharm = curData and getField(curData, "Charm")
+
+    local hasEquippedSkin = State.Equipped[item.Name] and State.Equipped[item.Name].Skin
 
     if newName == item.Name and curName == item.Name then
         local needUpdate = false
@@ -423,6 +443,10 @@ local function refreshViewModel(viewModel, kind)
         return
     end
 
+    if not hasEquippedSkin and curName == item.Name then
+        return
+    end
+
     local method = item._CreateViewModel or item.CreateViewModel
     if type(method) ~= "function" or type(viewModel.Destroy) ~= "function" then return end
 
@@ -435,6 +459,14 @@ local function refreshViewModel(viewModel, kind)
 
     if not ok or not newVM then
         item.ViewModel = viewModel
+        if not hasEquippedSkin then
+            local prev = State.Equipped[item.Name]
+            if prev and prev.Skin then
+                local cfg = State.Equipped[item.Name] or {}
+                cfg.Skin = prev.Skin
+                State.Equipped[item.Name] = cfg
+            end
+        end
         return
     end
 
@@ -1061,12 +1093,20 @@ ApplyAllBtn.MouseButton1Click:Connect(function()
 end)
 
 ResetBtn.MouseButton1Click:Connect(function()
+    local touched = {}
+    for weapon, cfg in pairs(State.Equipped) do
+        if cfg and (cfg.Skin or cfg.Wrap or cfg.Charm) then
+            touched[weapon] = true
+        end
+    end
     for weapon in pairs(State.Equipped) do
         State.Equipped[weapon] = nil
     end
     State.Resolved = {}
     SaveConfig()
-    refreshViewModels()
+    for weapon in pairs(touched) do
+        refreshViewModels(weapon, "Skin")
+    end
     replicate("WeaponInventory")
     getgenv().RefreshGrid()
 end)
@@ -1175,6 +1215,13 @@ task.spawn(function()
     while true do
         task.wait(0.1)
         genv.RefreshSkinchangerVisibility()
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        pcall(syncFirstPersonBody)
     end
 end)
 
