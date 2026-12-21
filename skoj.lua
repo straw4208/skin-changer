@@ -321,6 +321,8 @@ local function applyPayload(weaponName, payload)
         return newData
     end
 
+    local nameEnumKey = toEnum("Name") or "Name"
+
     for _, kind in ipairs({ "Skin", "Wrap", "Charm" }) do
         local entry = cfg[kind]
         local enumKey = toEnum(kind) or kind
@@ -339,45 +341,25 @@ local function applyPayload(weaponName, payload)
                 local curStr = data[kind]
                 local alreadySame = sameCosmeticTable(curEnum, resolved)
                     and sameCosmeticTable(curStr, resolved)
-                if kind == "Skin" then
-                    local nameEnumKey = toEnum("Name") or "Name"
-                    local targetName = resolveSkinViewModelName(weaponName, resolved)
-                    local sameName = data[nameEnumKey] == targetName and data.Name == targetName
-                    if not alreadySame or not sameName then
-                        local nd = ensureClone()
-                        nd[enumKey] = resolved
-                        nd[kind] = resolved
-                        nd[nameEnumKey] = targetName
-                        nd.Name = targetName
-                    end
-                else
-                    if not alreadySame then
-                        local nd = ensureClone()
-                        nd[enumKey] = resolved
-                        nd[kind] = resolved
-                    end
+                if not alreadySame then
+                    local nd = ensureClone()
+                    nd[enumKey] = resolved
+                    nd[kind] = resolved
                 end
             end
         else
-            local changed = false
-            if data[enumKey] ~= nil or data[kind] ~= nil then changed = true end
-            if kind == "Skin" then
-                local nameEnumKey = toEnum("Name") or "Name"
-                if data[nameEnumKey] ~= weaponName or data.Name ~= weaponName then
-                    changed = true
-                end
-            end
-            if changed then
+            if data[enumKey] ~= nil or data[kind] ~= nil then
                 local nd = ensureClone()
                 nd[enumKey] = nil
                 nd[kind] = nil
-                if kind == "Skin" then
-                    local nameEnumKey = toEnum("Name") or "Name"
-                    nd[nameEnumKey] = weaponName
-                    nd.Name = weaponName
-                end
             end
         end
+    end
+
+    if data[nameEnumKey] ~= weaponName or data.Name ~= weaponName then
+        local nd = ensureClone()
+        nd[nameEnumKey] = weaponName
+        nd.Name = weaponName
     end
 
     if not newData then return payload end
