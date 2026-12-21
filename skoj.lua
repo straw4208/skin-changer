@@ -407,16 +407,32 @@ local function refreshViewModel(viewModel, kind)
     local curWrap = curData and getField(curData, "Wrap")
     local curCharm = curData and getField(curData, "Charm")
 
+    if newName == item.Name and curName == item.Name then
+        local needUpdate = false
+        if not sameCosmetic(curWrap, newWrap) then needUpdate = true end
+        if not sameCosmetic(curCharm, newCharm) then needUpdate = true end
+        if needUpdate and curData then
+            local cloned = table.clone(curData)
+            if not sameCosmetic(curWrap, newWrap) then
+                cloned[toEnum("Wrap") or "Wrap"] = newWrap
+            end
+            if not sameCosmetic(curCharm, newCharm) then
+                cloned[toEnum("Charm") or "Charm"] = newCharm
+            end
+            viewModel.Data = cloned
+            if type(viewModel._UpdateWrap) == "function" then pcall(function() viewModel:_UpdateWrap() end) end
+            if type(viewModel._UpdateCharm) == "function" then pcall(function() viewModel:_UpdateCharm() end) end
+        end
+        return
+    end
+
     if kind == "Wrap" or (curName == newName and sameCosmetic(curCharm, newCharm)) then
         if not sameCosmetic(curWrap, newWrap) and curData and type(viewModel._UpdateWrap) == "function" then
             local cloned = table.clone(curData)
             local wrapKey = toEnum("Wrap") or "Wrap"
             cloned[wrapKey] = newWrap
             viewModel.Data = cloned
-            local prev = getthreadidentity and getthreadidentity() or nil
-            if setthreadidentity then pcall(setthreadidentity, 2) end
             pcall(function() viewModel:_UpdateWrap() end)
-            if prev and setthreadidentity then pcall(setthreadidentity, prev) end
         end
         return
     end
@@ -425,13 +441,10 @@ local function refreshViewModel(viewModel, kind)
     if type(method) ~= "function" or type(viewModel.Destroy) ~= "function" then return end
 
     State.Refreshing[item] = true
-    local prev = getthreadidentity and getthreadidentity() or nil
-    if setthreadidentity then pcall(setthreadidentity, 2) end
     local ok, newVM = pcall(method, item, newPayload)
     if not ok or not newVM then
         ok, newVM = pcall(method, newPayload, item)
     end
-    if setthreadidentity and prev then pcall(setthreadidentity, prev) end
     State.Refreshing[item] = nil
 
     if not ok or not newVM then
@@ -505,13 +518,22 @@ end
 
 local function ApplyAllWeapons(kind, pick)
     for _, weaponName in ipairs(GetWeaponList()) do
-        if not State.Equipped[weaponName] then
-            State.Equipped[weaponName] = {}
+        local allowed = true
+        if kind == "Skin" then
+            local info = CosmeticLibrary.Cosmetics[pick]
+            if info and info.ItemName and info.ItemName ~= weaponName then
+                allowed = false
+            end
         end
-        State.Resolved[weaponName] = nil
-        local cloned = cloneCosmetic(pick, kind)
-        if cloned then
-            State.Equipped[weaponName][kind] = cloned
+        if allowed then
+            if not State.Equipped[weaponName] then
+                State.Equipped[weaponName] = {}
+            end
+            State.Resolved[weaponName] = nil
+            local cloned = cloneCosmetic(pick, kind)
+            if cloned then
+                State.Equipped[weaponName][kind] = cloned
+            end
         end
     end
     SaveConfig()
