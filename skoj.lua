@@ -22,19 +22,15 @@ local function toEnum(name)
         return map[name]
     end
     local ok, res = pcall(EnumLibrary.ToEnum, EnumLibrary, name, true)
-    if ok and res ~= nil then
-        return res
-    end
+    if ok and res ~= nil then return res end
     local ok2, res2 = pcall(function()
         return ReplicatedClass:ToEnum(name)
     end)
-    if ok2 and res2 ~= nil then
-        return res2
-    end
+    if ok2 and res2 ~= nil then return res2 end
     return name
 end
 
-getgenv().CosmeticChanger = getgenv().CosmeticChanger or { Equipped = {}, FakeOwned = {}, FakeWeapons = {}, Resolved = {} }
+getgenv().CosmeticChanger = getgenv().CosmeticChanger or {}
 local CosmeticState = getgenv().CosmeticChanger
 CosmeticState.Equipped = CosmeticState.Equipped or {}
 CosmeticState.FakeOwned = CosmeticState.FakeOwned or {}
@@ -45,7 +41,7 @@ getgenv()._vmOriginalPayload = getgenv()._vmOriginalPayload or setmetatable({}, 
 getgenv()._refreshingItem = getgenv()._refreshingItem or setmetatable({}, { __mode = "k" })
 
 local CONFIG_FOLDER = "Sleepless/Skinchanger"
-local CONFIG_FILE = "Sleepless/Skinchanger/SleeplessaSkinchanger.json"
+local CONFIG_FILE = CONFIG_FOLDER .. "/SleeplessSkinchanger.json"
 
 local function isNone(name)
     return name == nil or name == "" or name == "None" or name == "NONE_COSMETIC"
@@ -73,7 +69,9 @@ end
 local function SaveConfig()
     if not writefile then return end
     pcall(function()
-        if not isfolder or not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
+        if not isfolder or not isfolder(CONFIG_FOLDER) then
+            if makefolder then makefolder(CONFIG_FOLDER) end
+        end
         local data = {
             Equipped = {},
             FakeOwned = CosmeticState.FakeOwned,
@@ -155,6 +153,7 @@ local function LoadConfig()
         end
         if data.FakeOwned then CosmeticState.FakeOwned = data.FakeOwned end
         if data.FakeWeapons then CosmeticState.FakeWeapons = data.FakeWeapons end
+        CosmeticState.Resolved = {}
     end)
 end
 
@@ -745,282 +744,367 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "CustomSkinchangerUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 60
 ScreenGui.Parent = CoreGui
 ScreenGui.Enabled = false
 
 local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 550, 0, 760)
-MainFrame.Position = UDim2.new(0.5, -275, 0.5, -380)
-MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 620, 0, 700)
+MainFrame.Position = UDim2.new(0.5, -310, 0.5, -350)
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 21)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Parent = ScreenGui
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 6)
-local stroke = Instance.new("UIStroke", MainFrame)
-stroke.Color = Color3.fromRGB(40, 40, 45)
-stroke.Thickness = 1
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+local mainStroke = Instance.new("UIStroke", MainFrame)
+mainStroke.Color = Color3.fromRGB(45, 45, 52)
+mainStroke.Thickness = 1
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 40)
+Header.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+Header.BorderSizePixel = 0
+Header.Parent = MainFrame
+Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 8)
+local headerCover = Instance.new("Frame")
+headerCover.Size = UDim2.new(1, 0, 0, 20)
+headerCover.Position = UDim2.new(0, 0, 1, -20)
+headerCover.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+headerCover.BorderSizePixel = 0
+headerCover.Parent = Header
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 30)
+Title.Size = UDim2.new(1, -60, 1, 0)
+Title.Position = UDim2.new(0, 14, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "Sleepless Skinchanger (some skins may not work)"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Text = "Skinchanger"
+Title.TextColor3 = Color3.fromRGB(240, 240, 245)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 15
-Title.Parent = MainFrame
+Title.TextSize = 16
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
 
-local UnlockTitle = Instance.new("TextLabel")
-UnlockTitle.Size = UDim2.new(1, -20, 0, 20)
-UnlockTitle.Position = UDim2.new(0, 10, 0, 35)
-UnlockTitle.BackgroundTransparency = 1
-UnlockTitle.Text = "Unlocker Options"
-UnlockTitle.TextColor3 = Color3.fromRGB(200, 200, 200)
-UnlockTitle.Font = Enum.Font.GothamBold
-UnlockTitle.TextSize = 12
-UnlockTitle.TextXAlignment = Enum.TextXAlignment.Left
-UnlockTitle.Parent = MainFrame
-
-local UnlockWeaponsBtn = Instance.new("TextButton")
-UnlockWeaponsBtn.Size = UDim2.new(0.5, -8, 0, 30)
-UnlockWeaponsBtn.Position = UDim2.new(0, 10, 0, 60)
-UnlockWeaponsBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
-UnlockWeaponsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-UnlockWeaponsBtn.Font = Enum.Font.GothamBold
-UnlockWeaponsBtn.TextSize = 13
-UnlockWeaponsBtn.Text = "Unlock All Weapons"
-UnlockWeaponsBtn.Parent = MainFrame
-Instance.new("UICorner", UnlockWeaponsBtn).CornerRadius = UDim.new(0, 4)
-UnlockWeaponsBtn.MouseButton1Click:Connect(function()
-    for name in pairs(ItemLibrary.Items) do
-        if not string.find(string.upper(name), "MISSING", 1, true) then
-            CosmeticState.FakeWeapons[name] = true
-        end
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -36, 0, 6)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(230, 230, 235)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 14
+CloseBtn.Parent = Header
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+CloseBtn.MouseButton1Click:Connect(function()
+    getgenv().enableueskinchanger = false
+    ScreenGui.Enabled = false
+    if getgenv().RefreshSkinchangerVisibility then
+        getgenv().RefreshSkinchangerVisibility()
     end
-    for name in pairs(CosmeticLibrary.Cosmetics) do
-        if not isNone(name) and not isRandom(name) then
-            CosmeticState.FakeOwned[name] = true
-        end
-    end
-    SaveConfig()
 end)
 
-local LockAllBtn = Instance.new("TextButton")
-LockAllBtn.Size = UDim2.new(0.5, -8, 0, 30)
-LockAllBtn.Position = UDim2.new(0.5, -2, 0, 60)
-LockAllBtn.BackgroundColor3 = Color3.fromRGB(50, 30, 30)
-LockAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-LockAllBtn.Font = Enum.Font.GothamBold
-LockAllBtn.TextSize = 13
-LockAllBtn.Text = "Lock Everything"
-LockAllBtn.Parent = MainFrame
-Instance.new("UICorner", LockAllBtn).CornerRadius = UDim.new(0, 4)
-LockAllBtn.MouseButton1Click:Connect(function()
-    CosmeticState.FakeOwned = {}
-    CosmeticState.FakeWeapons = {}
-    SaveConfig()
-end)
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0, 150, 1, -50)
+Sidebar.Position = UDim2.new(0, 10, 0, 45)
+Sidebar.BackgroundTransparency = 1
+Sidebar.Parent = MainFrame
 
-local ApplyAllBtn = Instance.new("TextButton")
-ApplyAllBtn.Size = UDim2.new(1, -20, 0, 30)
-ApplyAllBtn.Position = UDim2.new(0, 10, 0, 95)
-ApplyAllBtn.BackgroundColor3 = Color3.fromRGB(30, 60, 30)
-ApplyAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ApplyAllBtn.Font = Enum.Font.GothamBold
-ApplyAllBtn.TextSize = 13
-ApplyAllBtn.Text = "Apply Current Cosmetic To All Weapons"
-ApplyAllBtn.Parent = MainFrame
-Instance.new("UICorner", ApplyAllBtn).CornerRadius = UDim.new(0, 4)
+local SidebarLayout = Instance.new("UIListLayout")
+SidebarLayout.Padding = UDim.new(0, 6)
+SidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+SidebarLayout.Parent = Sidebar
 
-local WeaponFilter = Instance.new("TextBox")
-WeaponFilter.Size = UDim2.new(1, -20, 0, 30)
-WeaponFilter.Position = UDim2.new(0, 10, 0, 140)
-WeaponFilter.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
-WeaponFilter.TextColor3 = Color3.fromRGB(255, 255, 255)
-WeaponFilter.PlaceholderText = "weapon filter..."
-WeaponFilter.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
-WeaponFilter.Text = ""
-WeaponFilter.Font = Enum.Font.Gotham
-WeaponFilter.TextSize = 14
-WeaponFilter.TextXAlignment = Enum.TextXAlignment.Left
-WeaponFilter.Parent = MainFrame
-Instance.new("UICorner", WeaponFilter).CornerRadius = UDim.new(0, 4)
-Instance.new("UIPadding", WeaponFilter).PaddingLeft = UDim.new(0, 8)
+local function makeSideBtn(text, order)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+    btn.BorderSizePixel = 0
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(225, 225, 232)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.LayoutOrder = order
+    btn.Parent = Sidebar
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    local pad = Instance.new("UIPadding", btn)
+    pad.PaddingLeft = UDim.new(0, 10)
+    return btn
+end
 
-local WeaponScroll = Instance.new("ScrollingFrame")
-WeaponScroll.Size = UDim2.new(1, -20, 0, 165)
-WeaponScroll.Position = UDim2.new(0, 10, 0, 175)
-WeaponScroll.BackgroundTransparency = 1
-WeaponScroll.BorderSizePixel = 0
-WeaponScroll.ScrollBarThickness = 2
-WeaponScroll.Parent = MainFrame
+local WeaponTabBtn = makeSideBtn("Weapons", 1)
+local CosmeticTabBtn = makeSideBtn("Cosmetics", 2)
+local UnlockerTabBtn = makeSideBtn("Unlocker", 3)
 
-local WeaponLayout = Instance.new("UIGridLayout")
-WeaponLayout.Parent = WeaponScroll
-WeaponLayout.CellSize = UDim2.new(0, 100, 0, 100)
-WeaponLayout.CellPadding = UDim2.new(0, 6, 0, 6)
-WeaponLayout.SortOrder = Enum.SortOrder.LayoutOrder
+local Content = Instance.new("Frame")
+Content.Size = UDim2.new(1, -170, 1, -55)
+Content.Position = UDim2.new(0, 160, 0, 45)
+Content.BackgroundTransparency = 1
+Content.Parent = MainFrame
 
-local CosmeticFilter = Instance.new("TextBox")
-CosmeticFilter.Size = UDim2.new(1, -20, 0, 30)
-CosmeticFilter.Position = UDim2.new(0, 10, 0, 345)
-CosmeticFilter.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
-CosmeticFilter.TextColor3 = Color3.fromRGB(255, 255, 255)
-CosmeticFilter.PlaceholderText = "cosmetic filter..."
-CosmeticFilter.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
-CosmeticFilter.Text = ""
-CosmeticFilter.Font = Enum.Font.Gotham
-CosmeticFilter.TextSize = 14
-CosmeticFilter.TextXAlignment = Enum.TextXAlignment.Left
-CosmeticFilter.Parent = MainFrame
-Instance.new("UICorner", CosmeticFilter).CornerRadius = UDim.new(0, 4)
-Instance.new("UIPadding", CosmeticFilter).PaddingLeft = UDim.new(0, 8)
+local WeaponsPage = Instance.new("Frame")
+WeaponsPage.Size = UDim2.fromScale(1, 1)
+WeaponsPage.BackgroundTransparency = 1
+WeaponsPage.Parent = Content
 
-local CosmeticScroll = Instance.new("ScrollingFrame")
-CosmeticScroll.Size = UDim2.new(1, -20, 0, 225)
-CosmeticScroll.Position = UDim2.new(0, 10, 0, 380)
-CosmeticScroll.BackgroundTransparency = 1
-CosmeticScroll.BorderSizePixel = 0
-CosmeticScroll.ScrollBarThickness = 2
-CosmeticScroll.Parent = MainFrame
+local CosmeticsPage = Instance.new("Frame")
+CosmeticsPage.Size = UDim2.fromScale(1, 1)
+CosmeticsPage.BackgroundTransparency = 1
+CosmeticsPage.Visible = false
+CosmeticsPage.Parent = Content
 
-local CosmeticLayout = Instance.new("UIGridLayout")
-CosmeticLayout.Parent = CosmeticScroll
-CosmeticLayout.CellSize = UDim2.new(0, 100, 0, 100)
-CosmeticLayout.CellPadding = UDim2.new(0, 6, 0, 6)
-CosmeticLayout.SortOrder = Enum.SortOrder.LayoutOrder
+local UnlockerPage = Instance.new("Frame")
+UnlockerPage.Size = UDim2.fromScale(1, 1)
+UnlockerPage.BackgroundTransparency = 1
+UnlockerPage.Visible = false
+UnlockerPage.Parent = Content
 
-local TypeBtn = Instance.new("TextButton")
-TypeBtn.Size = UDim2.new(1, -20, 0, 30)
-TypeBtn.Position = UDim2.new(0, 10, 0, 615)
-TypeBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
-TypeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-TypeBtn.Font = Enum.Font.GothamBold
-TypeBtn.TextSize = 14
-TypeBtn.Text = "Skins"
-TypeBtn.TextXAlignment = Enum.TextXAlignment.Left
-TypeBtn.Parent = MainFrame
-Instance.new("UICorner", TypeBtn).CornerRadius = UDim.new(0, 4)
-Instance.new("UIPadding", TypeBtn).PaddingLeft = UDim.new(0, 8)
-
-local ResetBtn = Instance.new("TextButton")
-ResetBtn.Size = UDim2.new(1, -20, 0, 30)
-ResetBtn.Position = UDim2.new(0, 10, 0, 655)
-ResetBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
-ResetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ResetBtn.Font = Enum.Font.Gotham
-ResetBtn.TextSize = 14
-ResetBtn.Text = "reset to defaults"
-ResetBtn.Parent = MainFrame
-Instance.new("UICorner", ResetBtn).CornerRadius = UDim.new(0, 4)
+local function showPage(page)
+    WeaponsPage.Visible = page == WeaponsPage
+    CosmeticsPage.Visible = page == CosmeticsPage
+    UnlockerPage.Visible = page == UnlockerPage
+end
+WeaponTabBtn.MouseButton1Click:Connect(function() showPage(WeaponsPage) end)
+CosmeticTabBtn.MouseButton1Click:Connect(function() showPage(CosmeticsPage) end)
+UnlockerTabBtn.MouseButton1Click:Connect(function() showPage(UnlockerPage) end)
 
 local currentWeapon = "Assault Rifle"
 local currentCategory = "Skin"
 local selectedCosmetic = "None"
 
-local weaponList = GetWeaponList()
+local function makeSearch(parent, placeholder, y)
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, 0, 0, 30)
+    box.Position = UDim2.new(0, 0, 0, y)
+    box.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+    box.BorderSizePixel = 0
+    box.TextColor3 = Color3.fromRGB(230, 230, 235)
+    box.PlaceholderText = placeholder
+    box.PlaceholderColor3 = Color3.fromRGB(140, 140, 150)
+    box.Text = ""
+    box.Font = Enum.Font.Gotham
+    box.TextSize = 13
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.ClearTextOnFocus = false
+    box.Parent = parent
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+    local pad = Instance.new("UIPadding", box)
+    pad.PaddingLeft = UDim.new(0, 8)
+    return box
+end
+
+local WeaponFilter = makeSearch(WeaponsPage, "Search weapons...", 0)
+
+local WeaponScroll = Instance.new("ScrollingFrame")
+WeaponScroll.Size = UDim2.new(1, 0, 1, -40)
+WeaponScroll.Position = UDim2.new(0, 0, 0, 36)
+WeaponScroll.BackgroundColor3 = Color3.fromRGB(14, 14, 17)
+WeaponScroll.BorderSizePixel = 0
+WeaponScroll.ScrollBarThickness = 4
+WeaponScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+WeaponScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+WeaponScroll.Parent = WeaponsPage
+Instance.new("UICorner", WeaponScroll).CornerRadius = UDim.new(0, 6)
+
+local WeaponGrid = Instance.new("UIGridLayout")
+WeaponGrid.CellSize = UDim2.new(0, 92, 0, 104)
+WeaponGrid.CellPadding = UDim2.new(0, 6, 0, 6)
+WeaponGrid.SortOrder = Enum.SortOrder.LayoutOrder
+WeaponGrid.Parent = WeaponScroll
+local weaponPad = Instance.new("UIPadding", WeaponScroll)
+weaponPad.PaddingTop = UDim.new(0, 6)
+weaponPad.PaddingLeft = UDim.new(0, 6)
+weaponPad.PaddingBottom = UDim.new(0, 6)
+
+local CosmeticsTop = Instance.new("Frame")
+CosmeticsTop.Size = UDim2.new(1, 0, 0, 70)
+CosmeticsTop.BackgroundTransparency = 1
+CosmeticsTop.Parent = CosmeticsPage
+
+local WeaponLabel = Instance.new("TextLabel")
+WeaponLabel.Size = UDim2.new(1, -110, 0, 24)
+WeaponLabel.Position = UDim2.new(0, 0, 0, 0)
+WeaponLabel.BackgroundTransparency = 1
+WeaponLabel.Text = "Assault Rifle"
+WeaponLabel.TextColor3 = Color3.fromRGB(240, 240, 245)
+WeaponLabel.Font = Enum.Font.GothamBold
+WeaponLabel.TextSize = 15
+WeaponLabel.TextXAlignment = Enum.TextXAlignment.Left
+WeaponLabel.Parent = CosmeticsTop
+
+local TypeBtn = Instance.new("TextButton")
+TypeBtn.Size = UDim2.new(0, 100, 0, 24)
+TypeBtn.Position = UDim2.new(1, -100, 0, 0)
+TypeBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+TypeBtn.TextColor3 = Color3.fromRGB(240, 240, 245)
+TypeBtn.Font = Enum.Font.GothamBold
+TypeBtn.TextSize = 12
+TypeBtn.Text = "Skin"
+TypeBtn.Parent = CosmeticsTop
+Instance.new("UICorner", TypeBtn).CornerRadius = UDim.new(0, 6)
+
+local CosmeticFilter = makeSearch(CosmeticsTop, "Search cosmetics...", 34)
+
+local CosmeticScroll = Instance.new("ScrollingFrame")
+CosmeticScroll.Size = UDim2.new(1, 0, 1, -80)
+CosmeticScroll.Position = UDim2.new(0, 0, 0, 76)
+CosmeticScroll.BackgroundColor3 = Color3.fromRGB(14, 14, 17)
+CosmeticScroll.BorderSizePixel = 0
+CosmeticScroll.ScrollBarThickness = 4
+CosmeticScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+CosmeticScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+CosmeticScroll.Parent = CosmeticsPage
+Instance.new("UICorner", CosmeticScroll).CornerRadius = UDim.new(0, 6)
+
+local CosmeticGrid = Instance.new("UIGridLayout")
+CosmeticGrid.CellSize = UDim2.new(0, 92, 0, 104)
+CosmeticGrid.CellPadding = UDim2.new(0, 6, 0, 6)
+CosmeticGrid.SortOrder = Enum.SortOrder.LayoutOrder
+CosmeticGrid.Parent = CosmeticScroll
+local cosmeticPad = Instance.new("UIPadding", CosmeticScroll)
+cosmeticPad.PaddingTop = UDim.new(0, 6)
+cosmeticPad.PaddingLeft = UDim.new(0, 6)
+cosmeticPad.PaddingBottom = UDim.new(0, 6)
+
+local ApplyAllBtn = Instance.new("TextButton")
+ApplyAllBtn.Size = UDim2.new(1, -110, 0, 24)
+ApplyAllBtn.Position = UDim2.new(0, 0, 0, 36)
+ApplyAllBtn.BackgroundColor3 = Color3.fromRGB(30, 60, 32)
+ApplyAllBtn.TextColor3 = Color3.fromRGB(240, 240, 245)
+ApplyAllBtn.Font = Enum.Font.GothamBold
+ApplyAllBtn.TextSize = 12
+ApplyAllBtn.Text = "Apply Selected To All"
+ApplyAllBtn.Parent = CosmeticsTop
+Instance.new("UICorner", ApplyAllBtn).CornerRadius = UDim.new(0, 6)
+ApplyAllBtn.Visible = false
+
+local ResetBtn = Instance.new("TextButton")
+ResetBtn.Size = UDim2.new(1, 0, 0, 32)
+ResetBtn.Position = UDim2.new(0, 0, 0, 40)
+ResetBtn.BackgroundColor3 = Color3.fromRGB(40, 24, 24)
+ResetBtn.TextColor3 = Color3.fromRGB(240, 240, 245)
+ResetBtn.Font = Enum.Font.GothamBold
+ResetBtn.TextSize = 13
+ResetBtn.Text = "Reset Everything"
+ResetBtn.Parent = UnlockerPage
+Instance.new("UICorner", ResetBtn).CornerRadius = UDim.new(0, 6)
+
+local UnlockAllBtn = Instance.new("TextButton")
+UnlockAllBtn.Size = UDim2.new(1, 0, 0, 32)
+UnlockAllBtn.Position = UDim2.new(0, 0, 0, 0)
+UnlockAllBtn.BackgroundColor3 = Color3.fromRGB(30, 60, 32)
+UnlockAllBtn.TextColor3 = Color3.fromRGB(240, 240, 245)
+UnlockAllBtn.Font = Enum.Font.GothamBold
+UnlockAllBtn.TextSize = 13
+UnlockAllBtn.Text = "Unlock All Weapons & Cosmetics"
+UnlockAllBtn.Parent = UnlockerPage
+Instance.new("UICorner", UnlockAllBtn).CornerRadius = UDim.new(0, 6)
+
+local LockAllBtn = Instance.new("TextButton")
+LockAllBtn.Size = UDim2.new(1, 0, 0, 32)
+LockAllBtn.Position = UDim2.new(0, 0, 0, 80)
+LockAllBtn.BackgroundColor3 = Color3.fromRGB(40, 24, 24)
+LockAllBtn.TextColor3 = Color3.fromRGB(240, 240, 245)
+LockAllBtn.Font = Enum.Font.GothamBold
+LockAllBtn.TextSize = 13
+LockAllBtn.Text = "Lock All"
+LockAllBtn.Parent = UnlockerPage
+Instance.new("UICorner", LockAllBtn).CornerRadius = UDim.new(0, 6)
+
 local weaponButtons = {}
 local cosmeticButtons = {}
 
+local function getItemImage(name, isWeapon, category)
+    local info = CosmeticLibrary.Cosmetics[name]
+    if category == "Skin" or isWeapon then
+        local vm = ItemLibrary.ViewModels and ItemLibrary.ViewModels[name]
+        if vm then
+            return vm.ImageHighResolution or vm.Image or (info and (info.Image or info.Icon))
+        end
+    end
+    if info then
+        return info.Image or info.Icon or info.ImageHighResolution
+    end
+    local item = ItemLibrary.Items[name]
+    if item then
+        return item.Image
+    end
+    return nil
+end
+
 local function MakeCard(parent, name, isWeapon, category)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 100, 0, 100)
-    btn.BackgroundColor3 = Color3.fromRGB(25, 25, 28)
+    btn.Size = UDim2.new(0, 92, 0, 104)
+    btn.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
     btn.BorderSizePixel = 0
     btn.Text = ""
     btn.Name = name
+    btn.AutoButtonColor = false
     btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
     local previewHolder = Instance.new("Frame")
-    previewHolder.Size = UDim2.new(1, -10, 0.75, 0)
-    previewHolder.Position = UDim2.new(0, 5, 0, 5)
-    previewHolder.BackgroundTransparency = 1
+    previewHolder.Size = UDim2.new(1, -8, 0, 72)
+    previewHolder.Position = UDim2.new(0, 4, 0, 4)
+    previewHolder.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+    previewHolder.BorderSizePixel = 0
     previewHolder.ClipsDescendants = true
     previewHolder.Parent = btn
+    Instance.new("UICorner", previewHolder).CornerRadius = UDim.new(0, 4)
 
-    local imageId = nil
-    if category == "Skin" or isWeapon then
-        local skinInfo = ItemLibrary.ViewModels and ItemLibrary.ViewModels[name]
-        if skinInfo and (skinInfo.Image or skinInfo.ImageHighResolution) then
-            imageId = skinInfo.Image or skinInfo.ImageHighResolution
-        else
-            local info = CosmeticLibrary.Cosmetics[name]
-            if info then imageId = info.Image or info.Icon end
-        end
-    else
-        local info = CosmeticLibrary.Cosmetics[name]
-        if info then imageId = info.Image or info.Icon end
-    end
-
+    local imageId = getItemImage(name, isWeapon, category)
     if imageId then
         local img = Instance.new("ImageLabel")
-        img.Size = UDim2.fromScale(1.5, 1.5)
-        img.AnchorPoint = Vector2.new(0.5, 0.5)
-        img.Position = UDim2.fromScale(0.5, 0.5)
+        img.Size = UDim2.fromScale(1, 1)
         img.BackgroundTransparency = 1
-        img.ScaleType = Enum.ScaleType.Crop
+        img.ScaleType = Enum.ScaleType.Fit
         img.Image = imageId
         img.Parent = previewHolder
-    elseif CosmeticViewportFrame then
-        task.spawn(function()
-            local ok, result = pcall(CosmeticViewportFrame.new, name)
-            if ok and result then
-                local gui = result
-                if typeof(result) == "table" and result.Frame then gui = result.Frame end
-                if typeof(gui) == "Instance" then
-                    local clone = gui:Clone()
-                    clone.Parent = previewHolder
-                    clone.AnchorPoint = Vector2.new(0.5, 0.5)
-                    clone.Position = UDim2.fromScale(0.5, 0.5)
-                    clone.Size = UDim2.fromScale(1, 1)
-                    clone.BackgroundTransparency = 1
-                end
-            else
-                local img = Instance.new("ImageLabel")
-                img.Size = UDim2.fromScale(1, 1)
-                img.AnchorPoint = Vector2.new(0.5, 0.5)
-                img.Position = UDim2.fromScale(0.5, 0.5)
-                img.BackgroundTransparency = 1
-                img.ScaleType = Enum.ScaleType.Fit
-                img.Image = "rbxassetid://6031090990"
-                img.Parent = previewHolder
-            end
-        end)
+    else
+        local fallback = Instance.new("TextLabel")
+        fallback.Size = UDim2.fromScale(1, 1)
+        fallback.BackgroundTransparency = 1
+        fallback.Text = string.sub(name, 1, 1):upper()
+        fallback.TextColor3 = Color3.fromRGB(200, 200, 210)
+        fallback.Font = Enum.Font.GothamBold
+        fallback.TextSize = 24
+        fallback.Parent = previewHolder
     end
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -10, 0.25, 0)
-    lbl.Position = UDim2.new(0, 5, 0.75, 0)
+    lbl.Size = UDim2.new(1, -6, 0, 24)
+    lbl.Position = UDim2.new(0, 3, 1, -26)
     lbl.BackgroundTransparency = 1
     lbl.Text = name
-    lbl.TextSize = 12
+    lbl.TextSize = 10
     lbl.TextWrapped = true
-    lbl.TextColor3 = Color3.new(1, 1, 1)
-    lbl.Font = Enum.Font.GothamBold
+    lbl.TextColor3 = Color3.fromRGB(230, 230, 235)
+    lbl.Font = Enum.Font.Gotham
     lbl.Parent = btn
 
-    local highlight = Instance.new("UIStroke")
-    highlight.Color = Color3.fromRGB(100, 255, 100)
-    highlight.Thickness = 2
-    highlight.Enabled = false
-    highlight.Parent = btn
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(167, 139, 250)
+    stroke.Thickness = 2
+    stroke.Enabled = false
+    stroke.Parent = btn
 
-    local equippedDot = Instance.new("Frame")
-    equippedDot.Size = UDim2.new(0, 8, 0, 8)
-    equippedDot.Position = UDim2.new(1, -12, 0, 4)
-    equippedDot.BackgroundColor3 = Color3.fromRGB(100, 255, 100)
-    equippedDot.BorderSizePixel = 0
-    equippedDot.Visible = false
-    equippedDot.Parent = btn
-    Instance.new("UICorner", equippedDot).CornerRadius = UDim.new(1, 0)
+    local dot = Instance.new("Frame")
+    dot.Size = UDim2.new(0, 8, 0, 8)
+    dot.Position = UDim2.new(1, -12, 0, 4)
+    dot.BackgroundColor3 = Color3.fromRGB(167, 139, 250)
+    dot.BorderSizePixel = 0
+    dot.Visible = false
+    dot.Parent = btn
+    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
 
-    return { Button = btn, Stroke = highlight, Dot = equippedDot }
+    return { Button = btn, Stroke = stroke, Dot = dot }
 end
 
-for _, weaponName in ipairs(weaponList) do
+for _, weaponName in ipairs(GetWeaponList()) do
     local card = MakeCard(WeaponScroll, weaponName, true, "Skin")
     card.Button.MouseButton1Click:Connect(function()
         currentWeapon = weaponName
+        WeaponLabel.Text = weaponName
         getgenv().RefreshGrid()
     end)
     weaponButtons[weaponName] = card
@@ -1038,18 +1122,44 @@ for name, info in pairs(CosmeticLibrary.Cosmetics) do
     end
 end
 
-local types = { "Skin", "Wrap", "Charm" }
+local types = { "Skin", "Wrap", "Charm", "Finisher" }
+local typeIndex = 1
 TypeBtn.MouseButton1Click:Connect(function()
-    local index = table.find(types, currentCategory) or 1
-    index = index % #types + 1
-    currentCategory = types[index]
-    TypeBtn.Text = currentCategory .. "s"
+    typeIndex = typeIndex % #types + 1
+    currentCategory = types[typeIndex]
+    TypeBtn.Text = currentCategory
+    getgenv().RefreshGrid()
+end)
+TypeBtn.Text = currentCategory
+
+ApplyAllBtn.MouseButton1Click:Connect(function()
+    if isNone(selectedCosmetic) or isRandom(selectedCosmetic) then return end
+    ApplyAllWeapons(currentCategory, selectedCosmetic)
     getgenv().RefreshGrid()
 end)
 
-ApplyAllBtn.MouseButton1Click:Connect(function()
-    ApplyAllWeapons(currentCategory, selectedCosmetic)
-    getgenv().RefreshGrid()
+UnlockAllBtn.MouseButton1Click:Connect(function()
+    for name in pairs(ItemLibrary.Items) do
+        if not string.find(string.upper(name), "MISSING", 1, true) then
+            CosmeticState.FakeWeapons[name] = true
+        end
+    end
+    for name in pairs(CosmeticLibrary.Cosmetics) do
+        if not isNone(name) and not isRandom(name) then
+            CosmeticState.FakeOwned[name] = true
+        end
+    end
+    SaveConfig()
+    replicate("WeaponInventory")
+    replicate("CosmeticInventory")
+end)
+
+LockAllBtn.MouseButton1Click:Connect(function()
+    CosmeticState.FakeOwned = {}
+    CosmeticState.FakeWeapons = {}
+    SaveConfig()
+    replicate("WeaponInventory")
+    replicate("CosmeticInventory")
 end)
 
 ResetBtn.MouseButton1Click:Connect(function()
@@ -1087,7 +1197,6 @@ getgenv().RefreshGrid = function()
         end
         local visible = infoType == currentCategory and validWeapon and lookup[name] == true
         entry.Button.Visible = visible
-        entry.Button.LayoutOrder = table.find(cosmeticList, name) or 0
         if visible then
             local isEquipped = CosmeticState.Equipped[currentWeapon]
                 and CosmeticState.Equipped[currentWeapon][currentCategory]
@@ -1096,15 +1205,12 @@ getgenv().RefreshGrid = function()
             entry.Dot.Visible = isEquipped
         end
     end
-
-    local rows = math.ceil(#cosmeticList / 5)
-    CosmeticScroll.CanvasSize = UDim2.new(0, 0, 0, rows * 106)
 end
 
 local weaponSearchDebounce
 WeaponFilter:GetPropertyChangedSignal("Text"):Connect(function()
     if weaponSearchDebounce then task.cancel(weaponSearchDebounce) end
-    weaponSearchDebounce = task.delay(0.2, function()
+    weaponSearchDebounce = task.delay(0.15, function()
         local text = string.lower(WeaponFilter.Text)
         for wName, card in pairs(weaponButtons) do
             card.Button.Visible = (text == "" or string.find(string.lower(wName), text, 1, true))
@@ -1121,7 +1227,7 @@ CosmeticFilter:GetPropertyChangedSignal("Text"):Connect(function()
 end)
 
 local dragging, dragInput, dragStart, startPos
-MainFrame.InputBegan:Connect(function(input)
+Header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragStart = input.Position
@@ -1133,7 +1239,7 @@ MainFrame.InputBegan:Connect(function(input)
         end)
     end
 end)
-MainFrame.InputChanged:Connect(function(input)
+Header.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
         dragInput = input
     end
@@ -1146,6 +1252,8 @@ UserInputService.InputChanged:Connect(function(input)
 end)
 
 LoadConfig()
+WeaponLabel.Text = currentWeapon
+TypeBtn.Text = currentCategory
 getgenv().RefreshGrid()
 refreshViewModels()
 replicate("WeaponInventory")
