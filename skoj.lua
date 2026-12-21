@@ -1,7 +1,8 @@
+--skin changer
 if getgenv().enableueskinchanger == nil then
     getgenv().enableueskinchanger = true
 end
-getgenv().cosmetic_silent_load = getgenv().cosmetic_silent_load or false
+getgenv().cosmetic_silent_load = getgenv().cosmetic_silent_load
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -298,16 +299,31 @@ local function mergeEquippedWeapon(w)
     return nw or w
 end
 
+local function resolveSkinViewModelName(weaponName, resolved)
+    if type(resolved) ~= "table" then return weaponName end
+    local vmName = resolved.ViewModelName
+    if type(vmName) == "string" and vmName ~= "" then
+        return vmName
+    end
+    return weaponName
+end
+
 local function applyPayload(weaponName, payload)
     if type(payload) ~= "table" then return payload end
     local cfg = CosmeticState.Equipped[weaponName]
     if not cfg then return payload end
     local data, dataKey = getDataTable(payload)
     if type(data) ~= "table" then return payload end
+
     local newData = nil
-    local kinds = { "Skin", "Wrap", "Charm" }
-    for _, kind in ipairs(kinds) do
+    local function ensureClone()
+        if newData == nil then newData = table.clone(data) end
+        return newData
+    end
+
+    for _, kind in ipairs({ "Skin", "Wrap", "Charm" }) do
         local entry = cfg[kind]
+        local enumKey = toEnum(kind) or kind
         if entry then
             local resolved = resolveCosmetic(weaponName, kind)
             local valid = false
@@ -319,19 +335,51 @@ local function applyPayload(weaponName, payload)
                 end
             end
             if valid then
-                local cur = getField(data, kind)
-                if not sameCosmeticTable(cur, resolved) then
-                    local enumKey = toEnum(kind) or kind
-                    if newData == nil then newData = table.clone(data) end
-                    newData[enumKey] = resolved
-                    if kind == "Skin" then
-                        local nameKey = toEnum("Name") or "Name"
-                        newData[nameKey] = resolved.Name
+                local curEnum = data[enumKey]
+                local curStr = data[kind]
+                local alreadySame = sameCosmeticTable(curEnum, resolved)
+                    and sameCosmeticTable(curStr, resolved)
+                if kind == "Skin" then
+                    local nameEnumKey = toEnum("Name") or "Name"
+                    local targetName = resolveSkinViewModelName(weaponName, resolved)
+                    local sameName = data[nameEnumKey] == targetName and data.Name == targetName
+                    if not alreadySame or not sameName then
+                        local nd = ensureClone()
+                        nd[enumKey] = resolved
+                        nd[kind] = resolved
+                        nd[nameEnumKey] = targetName
+                        nd.Name = targetName
                     end
+                else
+                    if not alreadySame then
+                        local nd = ensureClone()
+                        nd[enumKey] = resolved
+                        nd[kind] = resolved
+                    end
+                end
+            end
+        else
+            local changed = false
+            if data[enumKey] ~= nil or data[kind] ~= nil then changed = true end
+            if kind == "Skin" then
+                local nameEnumKey = toEnum("Name") or "Name"
+                if data[nameEnumKey] ~= weaponName or data.Name ~= weaponName then
+                    changed = true
+                end
+            end
+            if changed then
+                local nd = ensureClone()
+                nd[enumKey] = nil
+                nd[kind] = nil
+                if kind == "Skin" then
+                    local nameEnumKey = toEnum("Name") or "Name"
+                    nd[nameEnumKey] = weaponName
+                    nd.Name = weaponName
                 end
             end
         end
     end
+
     if not newData then return payload end
     local out = table.clone(payload)
     out[dataKey] = newData
