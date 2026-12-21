@@ -301,9 +301,11 @@ end
 
 local function resolveSkinViewModelName(weaponName, resolved)
     if type(resolved) ~= "table" then return weaponName end
-    local vmName = resolved.ViewModelName
-    if type(vmName) == "string" and vmName ~= "" then
-        return vmName
+    if type(resolved.ViewModelName) == "string" and resolved.ViewModelName ~= "" then
+        return resolved.ViewModelName
+    end
+    if type(resolved.Name) == "string" and resolved.Name ~= "" then
+        return resolved.Name
     end
     return weaponName
 end
@@ -322,6 +324,8 @@ local function applyPayload(weaponName, payload)
     end
 
     local nameEnumKey = toEnum("Name") or "Name"
+    local targetName = weaponName
+    local haveSkin = false
 
     for _, kind in ipairs({ "Skin", "Wrap", "Charm" }) do
         local entry = cfg[kind]
@@ -346,6 +350,10 @@ local function applyPayload(weaponName, payload)
                     nd[enumKey] = resolved
                     nd[kind] = resolved
                 end
+                if kind == "Skin" then
+                    haveSkin = true
+                    targetName = resolveSkinViewModelName(weaponName, resolved)
+                end
             end
         else
             if data[enumKey] ~= nil or data[kind] ~= nil then
@@ -356,10 +364,10 @@ local function applyPayload(weaponName, payload)
         end
     end
 
-    if data[nameEnumKey] ~= weaponName or data.Name ~= weaponName then
+    if data[nameEnumKey] ~= targetName or data.Name ~= targetName then
         local nd = ensureClone()
-        nd[nameEnumKey] = weaponName
-        nd.Name = weaponName
+        nd[nameEnumKey] = targetName
+        nd.Name = targetName
     end
 
     if not newData then return payload end
@@ -649,18 +657,30 @@ pcall(function()
                 replicated, item = b, a
             end
             local owner = item and item.ClientFighter and item.ClientFighter.Player
+            local orig
             if owner == LocalPlayer and type(replicated) == "table" then
                 if not getgenv()._refreshingItem[item] then
-                    getOrStoreOriginalPayload(item, replicated)
+                    orig = getOrStoreOriginalPayload(item, replicated)
+                else
+                    orig = getgenv()._vmOriginalPayload[item]
                 end
                 replicated = applyPayload(item.Name, replicated)
             end
             local ok, vm = pcall(oldNew, replicated, item)
-            if not ok or not vm then
-                local orig = getgenv()._vmOriginalPayload[item]
-                if orig and orig ~= replicated then
-                    ok, vm = pcall(oldNew, orig, item)
+            if (not ok or not vm) and owner == LocalPlayer and orig and orig ~= replicated then
+                local base = table.clone(orig)
+                local data, dataKey = getDataTable(base)
+                if type(data) == "table" then
+                    local nd = table.clone(data)
+                    local skinKey = toEnum("Skin") or "Skin"
+                    local nameKey = toEnum("Name") or "Name"
+                    nd[skinKey] = nil
+                    nd.Skin = nil
+                    nd[nameKey] = item.Name
+                    nd.Name = item.Name
+                    base[dataKey] = nd
                 end
+                ok, vm = pcall(oldNew, base, item)
             end
             if ok and vm and owner == LocalPlayer then
                 local cfg = CosmeticState.Equipped[item.Name]
