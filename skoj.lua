@@ -1,4 +1,4 @@
--- skinchanger 
+-- skinchanger
 local genv = getgenv()
 if genv.enableueskinchanger == nil then
     genv.enableueskinchanger = true
@@ -56,7 +56,7 @@ local function fromEnum(value)
 end
 
 local function getDataTable(payload)
-    if type(payload) ~= "table" then return nil, nil end
+    if type(payload) ~= "table" then return nil, nil, false end
     local dataKey = toEnum("Data")
     if dataKey and type(payload[dataKey]) == "table" then
         return payload[dataKey], dataKey, true
@@ -91,18 +91,7 @@ local function isRandom(name)
     return name == "Random" or name == "RANDOM_COSMETIC"
 end
 
-local State = genv.CosmeticChanger or {
-    Equipped = {},
-    FakeOwned = {},
-    FakeWeapons = {},
-    Resolved = {},
-    ViewModels = setmetatable({}, { __mode = "k" }),
-    ViewModelData = setmetatable({}, { __mode = "k" }),
-    Refreshing = setmetatable({}, { __mode = "k" }),
-    AddedCosmetics = {},
-    AddedWeapons = {},
-    LastUsedWeapon = nil,
-}
+local State = genv.CosmeticChanger or {}
 genv.CosmeticChanger = State
 State.Equipped = State.Equipped or {}
 State.FakeOwned = State.FakeOwned or {}
@@ -113,6 +102,7 @@ State.ViewModelData = State.ViewModelData or setmetatable({}, { __mode = "k" })
 State.Refreshing = State.Refreshing or setmetatable({}, { __mode = "k" })
 State.AddedCosmetics = State.AddedCosmetics or {}
 State.AddedWeapons = State.AddedWeapons or {}
+State.LastUsedWeapon = State.LastUsedWeapon or nil
 
 local CONFIG_FOLDER = "Sleepless/Skinchanger"
 local CONFIG_FILE = CONFIG_FOLDER .. "/SleeplessSkinchanger.json"
@@ -340,11 +330,7 @@ local function viewPayload(weaponName, payload)
 
     if not newData then return payload end
     local out = table.clone(payload)
-    if useEnum then
-        out[dataKey] = newData
-    else
-        out[dataKey] = newData
-    end
+    out[dataKey] = newData
     return out
 end
 
@@ -702,15 +688,12 @@ pcall(function()
                 end
                 task.spawn(function()
                     if vm._destroyed then return end
-                    local prev = getthreadidentity and getthreadidentity() or nil
-                    if setthreadidentity then pcall(setthreadidentity, 2) end
                     if type(vm._UpdateWrap) == "function" then
                         pcall(function() vm:_UpdateWrap() end)
                     end
                     if type(vm._UpdateCharm) == "function" then
                         pcall(function() vm:_UpdateCharm() end)
                     end
-                    if prev and setthreadidentity then pcall(setthreadidentity, prev) end
                 end)
             end
             if ok then return vm end
