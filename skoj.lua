@@ -100,8 +100,6 @@ State.Resolved = State.Resolved or {}
 State.ViewModels = State.ViewModels or setmetatable({}, { __mode = "k" })
 State.ViewModelData = State.ViewModelData or setmetatable({}, { __mode = "k" })
 State.Refreshing = State.Refreshing or setmetatable({}, { __mode = "k" })
-State.AddedCosmetics = State.AddedCosmetics or {}
-State.AddedWeapons = State.AddedWeapons or {}
 State.LastUsedWeapon = State.LastUsedWeapon or nil
 
 local CONFIG_FOLDER = "Sleepless/Skinchanger"
@@ -234,22 +232,15 @@ local function LoadConfig()
     end)
 end
 
+-- weapons only, skins live in ItemLibrary.ViewModels so they must not be pulled in here
 local function GetWeaponList()
     local list = {}
-    local seen = {}
     for name, data in pairs(ItemLibrary.Items) do
-        if not string.find(string.upper(name), "MISSING", 1, true) then
-            local class = data and data.Class
-            if class == "Primary" or class == "Secondary" or class == "Melee" or class == "Utility" then
-                seen[name] = true
+        local class = data and data.Class
+        if class == "Primary" or class == "Secondary" or class == "Melee" or class == "Utility" then
+            if not string.find(string.upper(name), "MISSING", 1, true) then
                 table.insert(list, name)
             end
-        end
-    end
-    for name in pairs(ItemLibrary.ViewModels or {}) do
-        if not seen[name] and not string.find(string.upper(name), "MISSING", 1, true) then
-            seen[name] = true
-            table.insert(list, name)
         end
     end
     table.sort(list)
@@ -262,8 +253,9 @@ local function GetCosmeticList(category, weaponName, searchText)
     for name, info in pairs(CosmeticLibrary.Cosmetics) do
         if info.Type == category then
             local valid = true
-            if category == "Skin" and not isValidSkinName(name) then
-                valid = false
+            if category == "Skin" then
+                if info.ItemName ~= nil and info.ItemName ~= weaponName then valid = false end
+                if valid and not isValidSkinName(name) then valid = false end
             end
             if valid and (filter == "" or string.find(string.lower(name), filter, 1, true)) then
                 if category == "Skin" and info.ItemName == weaponName then
@@ -442,30 +434,24 @@ local function syncFirstPersonBody()
     end
 end
 
+-- builds the replacement before touching the old visual so a bad template cannot gut the model
 local function hardApplySkin(viewModel, skinName)
     if not viewModel or viewModel._destroyed or not viewModel.Model then return false end
     if type(skinName) ~= "string" or skinName == "" then return false end
     local template = findTemplate(skinName)
     if not template then return false end
+
+    local hasParts = false
+    for _, d in ipairs(template:GetDescendants()) do
+        if d:IsA("BasePart") then
+            hasParts = true
+            break
+        end
+    end
+    if not hasParts then return false end
+
     local ok = pcall(function()
         local model = viewModel.Model
-        if type(viewModel._arm_submodels) == "table" then
-            for child in pairs(viewModel._arm_submodels) do
-                pcall(function()
-                    if child and child.Parent then child:Destroy() end
-                end)
-            end
-        end
-        viewModel._arm_submodels = {}
-        local prim = model.PrimaryPart
-        if prim then
-            for _, ch in ipairs(prim:GetChildren()) do
-                if ch:IsA("Motor6D") and ch.Name:find("ItemVisual", 1, true) then
-                    ch:Destroy()
-                end
-            end
-        end
-        local old = model:FindFirstChild("ItemVisual") or viewModel.ItemModel
         local newIv = template:Clone()
         newIv.Name = "ItemVisual"
         for _, d in ipairs(newIv:GetDescendants()) do
@@ -475,16 +461,51 @@ local function hardApplySkin(viewModel, skinName)
                 d.Massless = true
             end
         end
-        if old and old ~= newIv then old:Destroy() end
+
+        local old = viewModel.ItemModel
         newIv.Parent = model
         viewModel.ItemModel = newIv
+
+        if old and old ~= newIv and old.Parent then
+            old:Destroy()
+        end
+        for _, ch in ipairs(model:GetChildren()) do
+            if ch.Name == "ItemVisual" and ch ~= newIv then
+                ch:Destroy()
+            end
+        end
+
+        if type(viewModel._arm_submodels) == "table" then
+            for child in pairs(viewModel._arm_submodels) do
+                pcall(function()
+                    if child and child.Parent then child:Destroy() end
+                end)
+            end
+        end
+        viewModel._arm_submodels = {}
+
+        local prim = model.PrimaryPart
+        if prim then
+            for _, ch in ipairs(prim:GetChildren()) do
+                if ch:IsA("Motor6D") and ch.Name:find("ItemVisual", 1, true) then
+                    ch:Destroy()
+                end
+            end
+        end
+
         viewModel.Name = skinName
         viewModel._scAppliedName = skinName
         local info = ItemLibrary.ViewModels[skinName]
         if info then viewModel.Info = info end
+
         if type(viewModel._Setup) == "function" then
             viewModel:_Setup()
         end
+        if newIv.Parent == nil then newIv.Parent = model end
+        if viewModel.ItemModel and not viewModel.ItemModel.Parent then
+            viewModel.ItemModel.Parent = model
+        end
+
         for _, d in ipairs(newIv:GetDescendants()) do
             if d:IsA("BasePart") then
                 d.Anchored = false
@@ -495,10 +516,7 @@ local function hardApplySkin(viewModel, skinName)
                 d.LocalTransparencyModifier = 0
             end
         end
-        if newIv.Parent == nil then newIv.Parent = model end
-        if viewModel.ItemModel and not viewModel.ItemModel.Parent then
-            viewModel.ItemModel.Parent = model
-        end
+
         if type(viewModel._UpdateSubModelVisibility) == "function" then
             pcall(function() viewModel:_UpdateSubModelVisibility() end)
         end
@@ -512,7 +530,10 @@ local function hardApplySkin(viewModel, skinName)
             pcall(function() viewModel:_UpdateCharm() end)
         end
     end)
-    return ok
+
+    if not ok then return false end
+    if not viewModel.ItemModel or not viewModel.ItemModel.Parent then return false end
+    return true
 end
 
 local function rebuildViewModel(item, viewModel, payload)
@@ -544,6 +565,11 @@ local function rebuildViewModel(item, viewModel, payload)
     return newVM
 end
 
+local function viewModelHasVisual(vm)
+    if not vm or not vm.Model then return false end
+    return vm.Model:FindFirstChild("ItemVisual") ~= nil
+end
+
 local function refreshViewModel(viewModel, kind)
     if not viewModel or viewModel._destroyed then return end
     local item = viewModel.ClientItem
@@ -561,14 +587,23 @@ local function refreshViewModel(viewModel, kind)
 
     local currentName = viewModel._scAppliedName or viewModel.Name
     if currentName ~= wantName then
-        if not hardApplySkin(viewModel, wantName) then
-            local newPayload = viewPayload(item.Name, orig)
-            local newVM = rebuildViewModel(item, viewModel, newPayload)
-            if newVM and skin then
+        -- game's own rebuild path first, it handles submodels and arms properly
+        local newPayload = viewPayload(item.Name, orig)
+        local newVM = rebuildViewModel(item, viewModel, newPayload)
+        if newVM then
+            if skin then
                 newVM.Name = wantName
                 newVM._scAppliedName = wantName
+            else
+                newVM._scAppliedName = item.Name
             end
+            if not viewModelHasVisual(newVM) then
+                hardApplySkin(newVM, wantName)
+            end
+            return
         end
+        -- rebuild failed, patch the live model instead
+        hardApplySkin(viewModel, wantName)
         return
     end
 
@@ -654,13 +689,22 @@ end
 
 local function ApplyAllWeapons(kind, pick)
     for _, weaponName in ipairs(GetWeaponList()) do
-        if not State.Equipped[weaponName] then
-            State.Equipped[weaponName] = {}
+        local allowed = true
+        if kind == "Skin" then
+            local info = CosmeticLibrary.Cosmetics[pick]
+            if info and info.ItemName and info.ItemName ~= weaponName then
+                allowed = false
+            end
         end
-        State.Resolved[weaponName] = nil
-        local cloned = cloneCosmetic(pick, kind)
-        if cloned then
-            State.Equipped[weaponName][kind] = cloned
+        if allowed then
+            if not State.Equipped[weaponName] then
+                State.Equipped[weaponName] = {}
+            end
+            State.Resolved[weaponName] = nil
+            local cloned = cloneCosmetic(pick, kind)
+            if cloned then
+                State.Equipped[weaponName][kind] = cloned
+            end
         end
     end
     if pick and not isNone(pick) and not isRandom(pick) then
@@ -1241,6 +1285,9 @@ getgenv().RefreshGrid = function()
         local infoType = entry.Info.Type or "Skin"
         local validWeapon = true
         if currentCategory == "Skin" then
+            if entry.Info.ItemName ~= nil and entry.Info.ItemName ~= currentWeapon then
+                validWeapon = false
+            end
             if not isValidSkinName(name) then
                 validWeapon = false
             end
