@@ -100,6 +100,8 @@ State.Resolved = State.Resolved or {}
 State.ViewModels = State.ViewModels or setmetatable({}, { __mode = "k" })
 State.ViewModelData = State.ViewModelData or setmetatable({}, { __mode = "k" })
 State.Refreshing = State.Refreshing or setmetatable({}, { __mode = "k" })
+State.AddedCosmetics = State.AddedCosmetics or {}
+State.AddedWeapons = State.AddedWeapons or {}
 State.LastUsedWeapon = State.LastUsedWeapon or nil
 
 local CONFIG_FOLDER = "Sleepless/Skinchanger"
@@ -618,6 +620,7 @@ local function captureViewModels()
 end
 
 local function refreshViewModels(weaponFilter, kind)
+    if kind == "Finisher" then return end
     captureViewModels()
     local vms = {}
     for vm in pairs(State.ViewModels) do
@@ -761,24 +764,6 @@ pcall(function()
     end
 end)
 
-local function patchClientItem(item, weaponName)
-    if not item or item._scPatched then return end
-    item._scPatched = true
-    item._scWeaponName = weaponName
-    if type(item.Get) ~= "function" then return end
-    local oldGet = item.Get
-    item.Get = function(self, key, ...)
-        local keyName = fromEnum(key) or key
-        if keyName == "Finisher" then
-            local cfg = State.Equipped[self._scWeaponName or weaponName]
-            if cfg and cfg.Finisher and not isNone(cfg.Finisher.Name) then
-                return { Name = cfg.Finisher.Name }
-            end
-        end
-        return oldGet(self, key, ...)
-    end
-end
-
 pcall(function()
     if not FighterController or type(FighterController.EquipItem) ~= "function" then return end
     if FighterController._standaloneScEquip then return end
@@ -796,8 +781,8 @@ pcall(function()
                 item = lf.Items[slot]
             end
             if item and item.Name and item.ViewModel then
-                patchClientItem(item, item.Name)
-                if State.Equipped[item.Name] then
+                local cfg = State.Equipped[item.Name]
+                if cfg then
                     pcall(refreshViewModel, item.ViewModel, "Skin")
                 end
             end
@@ -896,7 +881,6 @@ pcall(function()
     end
 end)
 
--- UI
 local CosmeticViewportFrame
 do
     local ok, mod = pcall(require, PlayerScripts.Modules.CosmeticViewportFrame)
@@ -910,7 +894,6 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "CustomSkinchangerUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
-ScreenGui.DisplayOrder = 999
 ScreenGui.Parent = CoreGui
 ScreenGui.Enabled = false
 
@@ -927,29 +910,13 @@ stroke.Color = Color3.fromRGB(40, 40, 45)
 stroke.Thickness = 1
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -40, 0, 30)
+Title.Size = UDim2.new(1, 0, 0, 30)
 Title.BackgroundTransparency = 1
 Title.Text = "Sleepless Skinchanger"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 15
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Position = UDim2.new(0, 10, 0, 0)
 Title.Parent = MainFrame
-
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 30, 0, 30)
-CloseBtn.Position = UDim2.new(1, -30, 0, 0)
-CloseBtn.BackgroundTransparency = 1
-CloseBtn.Text = "X"
-CloseBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 14
-CloseBtn.Parent = MainFrame
-CloseBtn.MouseButton1Click:Connect(function()
-    genv.enableueskinchanger = false
-    ScreenGui.Enabled = false
-end)
 
 local UnlockTitle = Instance.new("TextLabel")
 UnlockTitle.Size = UDim2.new(1, -20, 0, 20)
@@ -986,7 +953,6 @@ UnlockWeaponsBtn.MouseButton1Click:Connect(function()
     SaveConfig()
     replicate("WeaponInventory")
     replicate("CosmeticInventory")
-    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
 end)
 
 local LockAllBtn = Instance.new("TextButton")
@@ -1026,7 +992,6 @@ WeaponFilter.TextColor3 = Color3.fromRGB(255, 255, 255)
 WeaponFilter.PlaceholderText = "weapon filter..."
 WeaponFilter.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
 WeaponFilter.Text = ""
-WeaponFilter.ClearTextOnFocus = false
 WeaponFilter.Font = Enum.Font.Gotham
 WeaponFilter.TextSize = 14
 WeaponFilter.TextXAlignment = Enum.TextXAlignment.Left
@@ -1040,8 +1005,6 @@ WeaponScroll.Position = UDim2.new(0, 10, 0, 175)
 WeaponScroll.BackgroundTransparency = 1
 WeaponScroll.BorderSizePixel = 0
 WeaponScroll.ScrollBarThickness = 2
-WeaponScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-WeaponScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 WeaponScroll.Parent = MainFrame
 
 local WeaponLayout = Instance.new("UIGridLayout")
@@ -1050,55 +1013,14 @@ WeaponLayout.CellSize = UDim2.new(0, 100, 0, 100)
 WeaponLayout.CellPadding = UDim2.new(0, 6, 0, 6)
 WeaponLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
-local CategoryRow = Instance.new("Frame")
-CategoryRow.Size = UDim2.new(1, -20, 0, 30)
-CategoryRow.Position = UDim2.new(0, 10, 0, 345)
-CategoryRow.BackgroundTransparency = 1
-CategoryRow.Parent = MainFrame
-
-local TypeBtn = Instance.new("TextButton")
-TypeBtn.Size = UDim2.new(0.5, -4, 1, 0)
-TypeBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
-TypeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-TypeBtn.Font = Enum.Font.GothamBold
-TypeBtn.TextSize = 13
-TypeBtn.Text = "Skins"
-TypeBtn.TextXAlignment = Enum.TextXAlignment.Left
-TypeBtn.Parent = CategoryRow
-Instance.new("UICorner", TypeBtn).CornerRadius = UDim.new(0, 4)
-Instance.new("UIPadding", TypeBtn).PaddingLeft = UDim.new(0, 8)
-
-local RandomizeBtn = Instance.new("TextButton")
-RandomizeBtn.Size = UDim2.new(0.25, -4, 1, 0)
-RandomizeBtn.Position = UDim2.new(0.5, 4, 0, 0)
-RandomizeBtn.BackgroundColor3 = Color3.fromRGB(30, 45, 30)
-RandomizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-RandomizeBtn.Font = Enum.Font.GothamBold
-RandomizeBtn.TextSize = 12
-RandomizeBtn.Text = "Random"
-RandomizeBtn.Parent = CategoryRow
-Instance.new("UICorner", RandomizeBtn).CornerRadius = UDim.new(0, 4)
-
-local ClearBtn = Instance.new("TextButton")
-ClearBtn.Size = UDim2.new(0.25, -4, 1, 0)
-ClearBtn.Position = UDim2.new(0.75, 8, 0, 0)
-ClearBtn.BackgroundColor3 = Color3.fromRGB(45, 30, 30)
-ClearBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ClearBtn.Font = Enum.Font.GothamBold
-ClearBtn.TextSize = 12
-ClearBtn.Text = "Clear"
-ClearBtn.Parent = CategoryRow
-Instance.new("UICorner", ClearBtn).CornerRadius = UDim.new(0, 4)
-
 local CosmeticFilter = Instance.new("TextBox")
 CosmeticFilter.Size = UDim2.new(1, -20, 0, 30)
-CosmeticFilter.Position = UDim2.new(0, 10, 0, 380)
+CosmeticFilter.Position = UDim2.new(0, 10, 0, 345)
 CosmeticFilter.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
 CosmeticFilter.TextColor3 = Color3.fromRGB(255, 255, 255)
 CosmeticFilter.PlaceholderText = "cosmetic filter..."
 CosmeticFilter.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
 CosmeticFilter.Text = ""
-CosmeticFilter.ClearTextOnFocus = false
 CosmeticFilter.Font = Enum.Font.Gotham
 CosmeticFilter.TextSize = 14
 CosmeticFilter.TextXAlignment = Enum.TextXAlignment.Left
@@ -1107,12 +1029,11 @@ Instance.new("UICorner", CosmeticFilter).CornerRadius = UDim.new(0, 4)
 Instance.new("UIPadding", CosmeticFilter).PaddingLeft = UDim.new(0, 8)
 
 local CosmeticScroll = Instance.new("ScrollingFrame")
-CosmeticScroll.Size = UDim2.new(1, -20, 0, 245)
-CosmeticScroll.Position = UDim2.new(0, 10, 0, 415)
+CosmeticScroll.Size = UDim2.new(1, -20, 0, 225)
+CosmeticScroll.Position = UDim2.new(0, 10, 0, 380)
 CosmeticScroll.BackgroundTransparency = 1
 CosmeticScroll.BorderSizePixel = 0
 CosmeticScroll.ScrollBarThickness = 2
-CosmeticScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 CosmeticScroll.Parent = MainFrame
 
 local CosmeticLayout = Instance.new("UIGridLayout")
@@ -1121,47 +1042,37 @@ CosmeticLayout.CellSize = UDim2.new(0, 100, 0, 100)
 CosmeticLayout.CellPadding = UDim2.new(0, 6, 0, 6)
 CosmeticLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
-local Footer = Instance.new("TextLabel")
-Footer.Size = UDim2.new(1, -20, 0, 16)
-Footer.Position = UDim2.new(0, 10, 1, -52)
-Footer.BackgroundTransparency = 1
-Footer.Text = "skins from other weapons are listed after yours"
-Footer.TextColor3 = Color3.fromRGB(130, 130, 140)
-Footer.Font = Enum.Font.Gotham
-Footer.TextSize = 11
-Footer.TextXAlignment = Enum.TextXAlignment.Left
-Footer.Parent = MainFrame
+local TypeBtn = Instance.new("TextButton")
+TypeBtn.Size = UDim2.new(1, -20, 0, 30)
+TypeBtn.Position = UDim2.new(0, 10, 0, 615)
+TypeBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 25)
+TypeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+TypeBtn.Font = Enum.Font.GothamBold
+TypeBtn.TextSize = 14
+TypeBtn.Text = "Skins"
+TypeBtn.TextXAlignment = Enum.TextXAlignment.Left
+TypeBtn.Parent = MainFrame
+Instance.new("UICorner", TypeBtn).CornerRadius = UDim.new(0, 4)
+Instance.new("UIPadding", TypeBtn).PaddingLeft = UDim.new(0, 8)
 
 local ResetBtn = Instance.new("TextButton")
-ResetBtn.Size = UDim2.new(1, -20, 0, 28)
-ResetBtn.Position = UDim2.new(0, 10, 1, -32)
+ResetBtn.Size = UDim2.new(1, -20, 0, 30)
+ResetBtn.Position = UDim2.new(0, 10, 0, 655)
 ResetBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 ResetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 ResetBtn.Font = Enum.Font.Gotham
-ResetBtn.TextSize = 13
+ResetBtn.TextSize = 14
 ResetBtn.Text = "reset to defaults"
 ResetBtn.Parent = MainFrame
 Instance.new("UICorner", ResetBtn).CornerRadius = UDim.new(0, 4)
 
-local CATEGORIES = { "Skin", "Wrap", "Charm", "Finisher" }
-local currentWeapon = State.LastUsedWeapon or GetWeaponList()[1] or "Assault Rifle"
+local currentWeapon = "Assault Rifle"
 local currentCategory = "Skin"
+local selectedCosmetic = "None"
 
 local weaponList = GetWeaponList()
 local weaponButtons = {}
 local cosmeticButtons = {}
-
-local function previewFor(name, category, isWeapon)
-    if category == "Skin" or isWeapon then
-        local skinInfo = ItemLibrary.ViewModels and ItemLibrary.ViewModels[name]
-        if skinInfo and (skinInfo.Image or skinInfo.ImageHighResolution) then
-            return skinInfo.Image or skinInfo.ImageHighResolution
-        end
-    end
-    local info = CosmeticLibrary.Cosmetics[name]
-    if info then return info.Image or info.Icon end
-    return nil
-end
 
 local function MakeCard(parent, name, isWeapon, category)
     local btn = Instance.new("TextButton")
@@ -1180,6 +1091,56 @@ local function MakeCard(parent, name, isWeapon, category)
     previewHolder.BackgroundTransparency = 1
     previewHolder.ClipsDescendants = true
     previewHolder.Parent = btn
+
+    local imageId = nil
+    if category == "Skin" or isWeapon then
+        local skinInfo = ItemLibrary.ViewModels and ItemLibrary.ViewModels[name]
+        if skinInfo and (skinInfo.Image or skinInfo.ImageHighResolution) then
+            imageId = skinInfo.Image or skinInfo.ImageHighResolution
+        else
+            local info = CosmeticLibrary.Cosmetics[name]
+            if info then imageId = info.Image or info.Icon end
+        end
+    else
+        local info = CosmeticLibrary.Cosmetics[name]
+        if info then imageId = info.Image or info.Icon end
+    end
+
+    if imageId then
+        local img = Instance.new("ImageLabel")
+        img.Size = UDim2.fromScale(1.5, 1.5)
+        img.AnchorPoint = Vector2.new(0.5, 0.5)
+        img.Position = UDim2.fromScale(0.5, 0.5)
+        img.BackgroundTransparency = 1
+        img.ScaleType = Enum.ScaleType.Crop
+        img.Image = imageId
+        img.Parent = previewHolder
+    elseif CosmeticViewportFrame then
+        task.spawn(function()
+            local ok, result = pcall(CosmeticViewportFrame.new, name)
+            if ok and result then
+                local gui = result
+                if typeof(result) == "table" and result.Frame then gui = result.Frame end
+                if typeof(gui) == "Instance" then
+                    local clone = gui:Clone()
+                    clone.Parent = previewHolder
+                    clone.AnchorPoint = Vector2.new(0.5, 0.5)
+                    clone.Position = UDim2.fromScale(0.5, 0.5)
+                    clone.Size = UDim2.fromScale(1, 1)
+                    clone.BackgroundTransparency = 1
+                end
+            else
+                local img = Instance.new("ImageLabel")
+                img.Size = UDim2.fromScale(1, 1)
+                img.AnchorPoint = Vector2.new(0.5, 0.5)
+                img.Position = UDim2.fromScale(0.5, 0.5)
+                img.BackgroundTransparency = 1
+                img.ScaleType = Enum.ScaleType.Fit
+                img.Image = "rbxassetid://6031090990"
+                img.Parent = previewHolder
+            end
+        end)
+    end
 
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(1, -10, 0.25, 0)
@@ -1207,143 +1168,49 @@ local function MakeCard(parent, name, isWeapon, category)
     equippedDot.Parent = btn
     Instance.new("UICorner", equippedDot).CornerRadius = UDim.new(1, 0)
 
-    return {
-        Button = btn,
-        Stroke = highlight,
-        Dot = equippedDot,
-        Holder = previewHolder,
-        ImageLoaded = false,
-        Name = name,
-        Category = category,
-        IsWeapon = isWeapon,
-    }
-end
-
-local function loadPreview(entry)
-    if entry.ImageLoaded then return end
-    entry.ImageLoaded = true
-    local name = entry.Name
-
-    if name == "None" or name == "Random" then
-        local lbl = Instance.new("TextLabel")
-        lbl.Size = UDim2.fromScale(1, 1)
-        lbl.BackgroundTransparency = 1
-        lbl.Text = name == "None" and "NONE" or "?"
-        lbl.TextColor3 = Color3.fromRGB(150, 150, 160)
-        lbl.Font = Enum.Font.GothamBlack
-        lbl.TextSize = 22
-        lbl.Parent = entry.Holder
-        return
-    end
-
-    local imageId = previewFor(name, entry.Category, entry.IsWeapon)
-    if imageId then
-        local img = Instance.new("ImageLabel")
-        img.Size = UDim2.fromScale(1.5, 1.5)
-        img.AnchorPoint = Vector2.new(0.5, 0.5)
-        img.Position = UDim2.fromScale(0.5, 0.5)
-        img.BackgroundTransparency = 1
-        img.ScaleType = Enum.ScaleType.Crop
-        img.Image = imageId
-        img.Parent = entry.Holder
-        return
-    end
-
-    if CosmeticViewportFrame then
-        task.spawn(function()
-            local ok, result = pcall(CosmeticViewportFrame.new, name)
-            if ok and result then
-                local gui = result
-                if typeof(result) == "table" and result.Frame then gui = result.Frame end
-                if typeof(gui) == "Instance" then
-                    local clone = gui:Clone()
-                    clone.Parent = entry.Holder
-                    clone.AnchorPoint = Vector2.new(0.5, 0.5)
-                    clone.Position = UDim2.fromScale(0.5, 0.5)
-                    clone.Size = UDim2.fromScale(1, 1)
-                    clone.BackgroundTransparency = 1
-                    return
-                end
-            end
-            local img = Instance.new("ImageLabel")
-            img.Size = UDim2.fromScale(1, 1)
-            img.AnchorPoint = Vector2.new(0.5, 0.5)
-            img.Position = UDim2.fromScale(0.5, 0.5)
-            img.BackgroundTransparency = 1
-            img.ScaleType = Enum.ScaleType.Fit
-            img.Image = "rbxassetid://6031090990"
-            img.Parent = entry.Holder
-        end)
-    end
+    return { Button = btn, Stroke = highlight, Dot = equippedDot }
 end
 
 for _, weaponName in ipairs(weaponList) do
     local card = MakeCard(WeaponScroll, weaponName, true, "Skin")
     card.Button.MouseButton1Click:Connect(function()
         currentWeapon = weaponName
-        State.LastUsedWeapon = weaponName
-        if getgenv().RefreshGrid then getgenv().RefreshGrid() end
+        getgenv().RefreshGrid()
     end)
     weaponButtons[weaponName] = card
 end
 
-local function rebuildCosmeticCards()
-    for name, entry in pairs(cosmeticButtons) do
-        entry.Button:Destroy()
-        cosmeticButtons[name] = nil
-    end
-    for name, info in pairs(CosmeticLibrary.Cosmetics) do
-        if info.Type ~= "Skin" or isValidSkinName(name) then
-            local card = MakeCard(CosmeticScroll, name, false, info.Type or "Skin")
-            card.Button.MouseButton1Click:Connect(function()
-                SetWeaponCosmetic(currentWeapon, currentCategory, name)
-                if getgenv().RefreshGrid then getgenv().RefreshGrid() end
-            end)
-            cosmeticButtons[name] = card
-        end
+for name, info in pairs(CosmeticLibrary.Cosmetics) do
+    if info.Type ~= "Skin" or isValidSkinName(name) then
+        local card = MakeCard(CosmeticScroll, name, false, info.Type or "Skin")
+        card.Button.MouseButton1Click:Connect(function()
+            selectedCosmetic = name
+            SetWeaponCosmetic(currentWeapon, currentCategory, name)
+            getgenv().RefreshGrid()
+        end)
+        cosmeticButtons[name] = { Button = card.Button, Stroke = card.Stroke, Dot = card.Dot, Info = info }
     end
 end
 
-rebuildCosmeticCards()
-
+local types = { "Skin", "Wrap", "Charm" }
 TypeBtn.MouseButton1Click:Connect(function()
-    local index = table.find(CATEGORIES, currentCategory) or 1
-    index = index % #CATEGORIES + 1
-    currentCategory = CATEGORIES[index]
+    local index = table.find(types, currentCategory) or 1
+    index = index % #types + 1
+    currentCategory = types[index]
     TypeBtn.Text = currentCategory .. "s"
-    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
-end)
-
-RandomizeBtn.MouseButton1Click:Connect(function()
-    for _, kind in ipairs(CATEGORIES) do
-        SetWeaponCosmetic(currentWeapon, kind, "Random")
-    end
-    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
-end)
-
-ClearBtn.MouseButton1Click:Connect(function()
-    for _, kind in ipairs(CATEGORIES) do
-        SetWeaponCosmetic(currentWeapon, kind, "None")
-    end
-    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
+    getgenv().RefreshGrid()
 end)
 
 ApplyAllBtn.MouseButton1Click:Connect(function()
-    local cfg = State.Equipped[currentWeapon]
-    if not cfg then return end
-    for _, kind in ipairs(CATEGORIES) do
-        local entry = cfg[kind]
-        if entry and entry.Name and not isNone(entry.Name) then
-            ApplyAllWeapons(kind, entry.Name)
-        end
-    end
-    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
+    if not selectedCosmetic or selectedCosmetic == "None" then return end
+    ApplyAllWeapons(currentCategory, selectedCosmetic)
+    getgenv().RefreshGrid()
 end)
 
 ResetBtn.MouseButton1Click:Connect(function()
     local touched = {}
     for weapon, cfg in pairs(State.Equipped) do
-        if cfg and (cfg.Skin or cfg.Wrap or cfg.Charm or cfg.Finisher) then
+        if cfg and (cfg.Skin or cfg.Wrap or cfg.Charm) then
             touched[weapon] = true
         end
     end
@@ -1356,7 +1223,7 @@ ResetBtn.MouseButton1Click:Connect(function()
         refreshViewModels(weapon, "Skin")
     end
     replicate("WeaponInventory")
-    if getgenv().RefreshGrid then getgenv().RefreshGrid() end
+    getgenv().RefreshGrid()
 end)
 
 getgenv().RefreshGrid = function()
@@ -1371,25 +1238,27 @@ getgenv().RefreshGrid = function()
     end
 
     for name, entry in pairs(cosmeticButtons) do
-        local infoType = entry.Category or "Skin"
-        local valid = infoType == currentCategory and lookup[name] == true
-        if valid and currentCategory == "Skin" and not isValidSkinName(name) then
-            valid = false
+        local infoType = entry.Info.Type or "Skin"
+        local validWeapon = true
+        if currentCategory == "Skin" then
+            if not isValidSkinName(name) then
+                validWeapon = false
+            end
         end
-        entry.Button.Visible = valid
+        local visible = infoType == currentCategory and validWeapon and lookup[name] == true
+        entry.Button.Visible = visible
         entry.Button.LayoutOrder = table.find(cosmeticList, name) or 0
-        if valid then
-            loadPreview(entry)
-            local equipped = State.Equipped[currentWeapon]
+        if visible then
+            local isEquipped = State.Equipped[currentWeapon]
                 and State.Equipped[currentWeapon][currentCategory]
                 and State.Equipped[currentWeapon][currentCategory].Name == name
-            entry.Stroke.Enabled = equipped
-            entry.Dot.Visible = equipped
+            entry.Stroke.Enabled = isEquipped
+            entry.Dot.Visible = isEquipped
         end
     end
 
     local rows = math.ceil(#cosmeticList / 5)
-    CosmeticScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(rows * 106, 1))
+    CosmeticScroll.CanvasSize = UDim2.new(0, 0, 0, rows * 106)
 end
 
 local weaponSearchDebounce
@@ -1412,7 +1281,7 @@ CosmeticFilter:GetPropertyChangedSignal("Text"):Connect(function()
 end)
 
 local dragging, dragInput, dragStart, startPos
-Title.InputBegan:Connect(function(input)
+MainFrame.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragStart = input.Position
@@ -1424,7 +1293,7 @@ Title.InputBegan:Connect(function(input)
         end)
     end
 end)
-Title.InputChanged:Connect(function(input)
+MainFrame.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
         dragInput = input
     end
@@ -1433,30 +1302,6 @@ UserInputService.InputChanged:Connect(function(input)
     if input == dragInput and dragging then
         local delta = input.Position - dragStart
         MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-    end
-end)
-
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        genv.enableueskinchanger = not genv.enableueskinchanger
-        ScreenGui.Enabled = genv.enableueskinchanger and not genv.cosmetic_silent_load
-        SaveConfig()
-    end
-end)
-
-task.spawn(function()
-    while task.wait(1) do
-        local ok, wn = pcall(function()
-            local _, fighter = GetLocalFighter()
-            local item = fighter and fighter.EquippedItem
-            return item and item.Name
-        end)
-        if ok and wn and wn ~= currentWeapon and weaponButtons[wn] then
-            currentWeapon = wn
-            State.LastUsedWeapon = wn
-            if getgenv().RefreshGrid then getgenv().RefreshGrid() end
-        end
     end
 end)
 
@@ -1477,6 +1322,13 @@ if genv.cosmetic_silent_load then
 end
 
 genv.RefreshSkinchangerVisibility()
+
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        genv.RefreshSkinchangerVisibility()
+    end
+end)
 
 task.spawn(function()
     while true do
