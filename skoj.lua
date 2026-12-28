@@ -1,4 +1,3 @@
--- skinchanger
 local genv = getgenv()
 if genv.enableueskinchanger == nil then
     genv.enableueskinchanger = true
@@ -34,6 +33,22 @@ end
 local PlayerDataController = safeRequire(Controllers, "PlayerDataController")
 local FighterController = safeRequire(Controllers, "FighterController")
 local WrapController = safeRequire(Controllers, "WrapController")
+
+local ClientViewModel = nil
+pcall(function()
+    ClientViewModel = require(PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter.ClientItem.ClientViewModel)
+end)
+
+local StaticViewModel = nil
+pcall(function()
+    StaticViewModel = require(PlayerScripts.Modules.StaticModel.StaticViewModel)
+end)
+
+local CosmeticViewportFrame = nil
+pcall(function()
+    local ok, mod = pcall(require, PlayerScripts.Modules.CosmeticViewportFrame)
+    if ok then CosmeticViewportFrame = mod end
+end)
 
 local function toEnum(name)
     if name == nil then return nil end
@@ -101,6 +116,7 @@ State.ViewModels = State.ViewModels or setmetatable({}, { __mode = "k" })
 State.ViewModelData = State.ViewModelData or setmetatable({}, { __mode = "k" })
 State.Refreshing = State.Refreshing or setmetatable({}, { __mode = "k" })
 State.LastUsedWeapon = State.LastUsedWeapon or nil
+State.OrigPayloads = State.OrigPayloads or setmetatable({}, { __mode = "k" })
 
 local CONFIG_FOLDER = "Sleepless/Skinchanger"
 local CONFIG_FILE = CONFIG_FOLDER .. "/SleeplessSkinchanger.json"
@@ -232,7 +248,6 @@ local function LoadConfig()
     end)
 end
 
--- weapons only, skins live in ItemLibrary.ViewModels so they must not be pulled in here
 local function GetWeaponList()
     local list = {}
     for name, data in pairs(ItemLibrary.Items) do
@@ -434,239 +449,182 @@ local function syncFirstPersonBody()
     end
 end
 
--- builds the replacement before touching the old visual so a bad template cannot gut the model
-local function hardApplySkin(viewModel, skinName)
-    if not viewModel or viewModel._destroyed or not viewModel.Model then return false end
-    if type(skinName) ~= "string" or skinName == "" then return false end
-    local template = findTemplate(skinName)
-    if not template then return false end
-
-    local hasParts = false
-    for _, d in ipairs(template:GetDescendants()) do
-        if d:IsA("BasePart") then
-            hasParts = true
-            break
-        end
-    end
-    if not hasParts then return false end
-
-    local ok = pcall(function()
-        local model = viewModel.Model
-        local newIv = template:Clone()
-        newIv.Name = "ItemVisual"
-        for _, d in ipairs(newIv:GetDescendants()) do
-            if d:IsA("BasePart") then
-                d.Anchored = true
-                d.CanCollide = false
-                d.Massless = true
-            end
-        end
-
-        local old = viewModel.ItemModel
-        newIv.Parent = model
-        viewModel.ItemModel = newIv
-
-        if old and old ~= newIv and old.Parent then
-            old:Destroy()
-        end
-        for _, ch in ipairs(model:GetChildren()) do
-            if ch.Name == "ItemVisual" and ch ~= newIv then
-                ch:Destroy()
-            end
-        end
-
-        if type(viewModel._arm_submodels) == "table" then
-            for child in pairs(viewModel._arm_submodels) do
-                pcall(function()
-                    if child and child.Parent then child:Destroy() end
-                end)
-            end
-        end
-        viewModel._arm_submodels = {}
-
-        local prim = model.PrimaryPart
-        if prim then
-            for _, ch in ipairs(prim:GetChildren()) do
-                if ch:IsA("Motor6D") and ch.Name:find("ItemVisual", 1, true) then
-                    ch:Destroy()
-                end
-            end
-        end
-
-        viewModel.Name = skinName
-        viewModel._scAppliedName = skinName
-        local info = ItemLibrary.ViewModels[skinName]
-        if info then viewModel.Info = info end
-
-        if type(viewModel._Setup) == "function" then
-            viewModel:_Setup()
-        end
-        if newIv.Parent == nil then newIv.Parent = model end
-        if viewModel.ItemModel and not viewModel.ItemModel.Parent then
-            viewModel.ItemModel.Parent = model
-        end
-
-        for _, d in ipairs(newIv:GetDescendants()) do
-            if d:IsA("BasePart") then
-                d.Anchored = false
-                d.CanCollide = false
-                d.CanTouch = false
-                d.CanQuery = false
-                d.Massless = true
-                d.LocalTransparencyModifier = 0
-            end
-        end
-
-        if type(viewModel._UpdateSubModelVisibility) == "function" then
-            pcall(function() viewModel:_UpdateSubModelVisibility() end)
-        end
-        if type(viewModel._UpdateLocalTransparencyModifiers) == "function" then
-            pcall(function() viewModel:_UpdateLocalTransparencyModifiers() end)
-        end
-        if type(viewModel._UpdateWrap) == "function" then
-            pcall(function() viewModel:_UpdateWrap() end)
-        end
-        if type(viewModel._UpdateCharm) == "function" then
-            pcall(function() viewModel:_UpdateCharm() end)
+local function destroyViewModel(vm)
+    if not vm then return end
+    pcall(function()
+        if type(vm.Destroy) == "function" then
+            vm:Destroy()
+        elseif vm.Model then
+            vm.Model:Destroy()
         end
     end)
+end
 
-    if not ok then return false end
-    if not viewModel.ItemModel or not viewModel.ItemModel.Parent then return false end
+local function getOriginalPayload(item)
+    local orig = State.OrigPayloads[item]
+    if orig then return orig end
+    local vm = item.ViewModel
+    if vm and type(vm.Data) == "table" then
+        local copy = table.clone(vm.Data)
+        State.OrigPayloads[item] = copy
+        return copy
+    end
+    return nil
+end
+
+local function getItemPayloadForRebuild(item)
+    local orig = getOriginalPayload(item)
+    if not orig then return nil end
+    local weaponName = item.Name
+    local data, dataKey, useEnum = getDataTable(orig)
+    if type(data) ~= "table" then
+        local wrapped = { Data = orig }
+        return viewPayload(weaponName, wrapped)
+    end
+    return viewPayload(weaponName, orig)
+end
+
+local function captureOriginalPayload(item, payload)
+    if State.OrigPayloads[item] then return end
+    if type(payload) ~= "table" then return end
+    local copy = table.clone(payload)
+    local data, dataKey = getDataTable(payload)
+    if type(data) == "table" and dataKey then
+        copy[dataKey] = table.clone(data)
+    end
+    State.OrigPayloads[item] = copy
+end
+
+local function createViewModelViaGame(item, payload)
+    if not ClientViewModel or type(ClientViewModel.new) ~= "function" then
+        return nil
+    end
+    local ok, vm = pcall(function()
+        return ClientViewModel.new(payload, item)
+    end)
+    if not ok or not vm then
+        ok, vm = pcall(function()
+            return ClientViewModel.new(item, payload)
+        end)
+    end
+    if ok and vm then return vm end
+    return nil
+end
+
+local function applyViewModelToItem(item, newVM)
+    if not item or not newVM then return false end
+    local fighter = item.ClientFighter
+    if not fighter then return false end
+
+    local oldVM = item.ViewModel
+    item.ViewModel = newVM
+
+    if fighter.EquippedItem == item then
+        if type(newVM.Equip) == "function" then
+            pcall(function() newVM:Equip(true) end)
+        end
+    end
+
+    if type(fighter.GetArmsData) == "function" and type(newVM.SetArmsData) == "function" then
+        pcall(function() newVM:SetArmsData(fighter:GetArmsData()) end)
+    end
+
+    if oldVM and oldVM ~= newVM then
+        destroyViewModel(oldVM)
+    end
+
+    State.ViewModels[newVM] = true
+    rebuildstowed(item)
     return true
 end
 
-local function rebuildViewModel(item, viewModel, payload)
-    local method = item._CreateViewModel or item.CreateViewModel
-    if type(method) ~= "function" or type(viewModel.Destroy) ~= "function" then return nil end
+local function rebuildEntireViewModel(item, weaponName)
+    if not item then return false end
+    if State.Refreshing[item] then return false end
+
+    local payload = getItemPayloadForRebuild(item)
+    if not payload then return false end
+
     State.Refreshing[item] = true
-    local ok, newVM = pcall(method, item, payload)
-    if not ok or not newVM then
-        ok, newVM = pcall(method, payload, item)
+
+    local newVM = createViewModelViaGame(item, payload)
+    if not newVM then
+        State.Refreshing[item] = nil
+        return false
     end
+
+    local cfg = State.Equipped[weaponName]
+    if cfg and cfg.Skin then
+        local resolved = resolveCosmetic(weaponName, "Skin")
+        if resolved and resolved.Name and resolvesskinObj(resolved) then
+            pcall(function()
+                newVM.Name = resolved.Name
+                newVM._scAppliedName = resolved.Name
+            end)
+        end
+    else
+        pcall(function()
+            newVM._scAppliedName = weaponName
+        end)
+    end
+
+    local applied = applyViewModelToItem(item, newVM)
     State.Refreshing[item] = nil
-    if not ok or not newVM then
-        item.ViewModel = viewModel
-        return nil
-    end
-    State.ViewModels[viewModel] = nil
-    State.ViewModels[newVM] = true
-    pcall(viewModel.Destroy, viewModel)
-    item.ViewModel = newVM
 
-    local fighter = item.ClientFighter
-    if fighter and type(fighter.GetArmsData) == "function" and type(newVM.SetArmsData) == "function" then
-        pcall(function() newVM:SetArmsData(fighter:GetArmsData()) end)
-    end
-    if fighter and fighter.EquippedItem == item and type(newVM.Equip) == "function" then
-        pcall(function() newVM:Equip(true) end)
-    end
-    rebuildstowed(item)
-    return newVM
-end
-
-local function viewModelHasVisual(vm)
-    if not vm or not vm.Model then return false end
-    return vm.Model:FindFirstChild("ItemVisual") ~= nil
-end
-
-local function refreshViewModel(viewModel, kind)
-    if not viewModel or viewModel._destroyed then return end
-    local item = viewModel.ClientItem
-    if not item then return end
-    local fighter = item.ClientFighter
-    if not fighter or fighter.Player ~= LocalPlayer then return end
-    if State.Refreshing[item] then return end
-
-    local orig = State.ViewModelData[item]
-    if not orig then return end
-
-    local cfg = State.Equipped[item.Name]
-    local skin = cfg and cfg.Skin and resolveCosmetic(item.Name, "Skin") or nil
-    local wantName = (skin and skin.Name) or item.Name
-
-    local currentName = viewModel._scAppliedName or viewModel.Name
-    if currentName ~= wantName then
-        -- game's own rebuild path first, it handles submodels and arms properly
-        local newPayload = viewPayload(item.Name, orig)
-        local newVM = rebuildViewModel(item, viewModel, newPayload)
-        if newVM then
-            if skin then
-                newVM.Name = wantName
-                newVM._scAppliedName = wantName
-            else
-                newVM._scAppliedName = item.Name
+    if applied then
+        task.spawn(function()
+            if newVM._destroyed then return end
+            if type(newVM._UpdateWrap) == "function" then
+                pcall(function() newVM:_UpdateWrap() end)
             end
-            if not viewModelHasVisual(newVM) then
-                hardApplySkin(newVM, wantName)
+            if type(newVM._UpdateCharm) == "function" then
+                pcall(function() newVM:_UpdateCharm() end)
             end
-            return
-        end
-        -- rebuild failed, patch the live model instead
-        hardApplySkin(viewModel, wantName)
-        return
+            if type(newVM._UpdateSubModelVisibility) == "function" then
+                pcall(function() newVM:_UpdateSubModelVisibility() end)
+            end
+        end)
+        return true
     end
-
-    local newPayload = viewPayload(item.Name, orig)
-    local newData = getDataTable(newPayload)
-    if type(newData) ~= "table" then return end
-    local newWrap = getField(newData, "Wrap")
-    local newCharm = getField(newData, "Charm")
-
-    local curData = viewModel.Data
-    local curWrap = curData and getField(curData, "Wrap")
-    local curCharm = curData and getField(curData, "Charm")
-
-    local needUpdate = false
-    if not sameCosmetic(curWrap, newWrap) then needUpdate = true end
-    if not sameCosmetic(curCharm, newCharm) then needUpdate = true end
-    if needUpdate and curData then
-        local cloned = table.clone(curData)
-        if not sameCosmetic(curWrap, newWrap) then
-            cloned[toEnum("Wrap") or "Wrap"] = newWrap
-        end
-        if not sameCosmetic(curCharm, newCharm) then
-            cloned[toEnum("Charm") or "Charm"] = newCharm
-        end
-        viewModel.Data = cloned
-        if type(viewModel._UpdateWrap) == "function" then pcall(function() viewModel:_UpdateWrap() end) end
-        if type(viewModel._UpdateCharm) == "function" then pcall(function() viewModel:_UpdateCharm() end) end
-    end
+    return false
 end
 
 local function captureViewModels()
     local fc, fighter = GetLocalFighter()
     if not fighter or type(fighter.Items) ~= "table" then return end
-    local DataKey = toEnum("Data")
-    if not DataKey then return end
     for _, item in pairs(fighter.Items) do
         local vm = item.ViewModel
         if vm and not vm._destroyed then
             State.ViewModels[vm] = true
-            if not State.ViewModelData[item] and type(vm.Data) == "table" then
-                local d = {}
-                for k, v in pairs(vm.Data) do
-                    d[toEnum(k) or k] = v
-                end
-                State.ViewModelData[item] = { [DataKey] = d }
+            if not State.OrigPayloads[item] and type(vm.Data) == "table" then
+                captureOriginalPayload(item, vm.Data)
             end
         end
+    end
+end
+
+local function refreshItem(item, weaponName)
+    if not item then return end
+    local cfg = State.Equipped[weaponName]
+    local hasSkin = cfg and cfg.Skin ~= nil
+    local hasWrapOrCharm = cfg and (cfg.Wrap ~= nil or cfg.Charm ~= nil)
+
+    if hasSkin or hasWrapOrCharm then
+        rebuildEntireViewModel(item, weaponName)
+    else
+        rebuildEntireViewModel(item, weaponName)
     end
 end
 
 local function refreshViewModels(weaponFilter, kind)
     if kind == "Finisher" then return end
     captureViewModels()
-    local vms = {}
-    for vm in pairs(State.ViewModels) do
-        local item = vm.ClientItem
-        if not vm._destroyed and item and (not weaponFilter or item.Name == weaponFilter) then
-            table.insert(vms, vm)
+    local fc, fighter = GetLocalFighter()
+    if not fighter or type(fighter.Items) ~= "table" then return end
+    for _, item in pairs(fighter.Items) do
+        if item.Name and (not weaponFilter or item.Name == weaponFilter) then
+            pcall(refreshItem, item, item.Name)
         end
-    end
-    if #vms == 0 then return end
-    for _, vm in ipairs(vms) do
-        pcall(refreshViewModel, vm, kind)
     end
 end
 
@@ -827,7 +785,7 @@ pcall(function()
             if item and item.Name and item.ViewModel then
                 local cfg = State.Equipped[item.Name]
                 if cfg then
-                    pcall(refreshViewModel, item.ViewModel, "Skin")
+                    pcall(refreshItem, item, item.Name)
                 end
             end
         end)
@@ -836,60 +794,51 @@ pcall(function()
 end)
 
 pcall(function()
-    local ClientViewModel = require(PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter.ClientItem.ClientViewModel)
-    if type(ClientViewModel.new) == "function" and not ClientViewModel._standaloneScNew then
-        ClientViewModel._standaloneScNew = true
-        local oldNew = ClientViewModel.new
-        ClientViewModel.new = function(a, b)
-            local replicated, item = a, b
-            if a and type(a) == "table" and a.ClientFighter then
-                replicated, item = b, a
-            end
-            local owner = item and item.ClientFighter and item.ClientFighter.Player
-            if owner == LocalPlayer and type(replicated) == "table" then
-                local orig = State.ViewModelData[item]
-                if not orig then
-                    local copy = table.clone(replicated)
-                    local data, dataKey = getDataTable(replicated)
-                    if type(data) == "table" then
-                        copy[dataKey] = table.clone(data)
-                    end
-                    State.ViewModelData[item] = copy
-                end
-                replicated = viewPayload(item.Name, replicated)
-            end
-            local ok, vm = pcall(oldNew, replicated, item)
-            if not ok or not vm then
-                local orig = State.ViewModelData[item]
-                if orig and orig ~= replicated then
-                    ok, vm = pcall(oldNew, orig, item)
-                end
-            end
-            if ok and vm and owner == LocalPlayer then
-                State.ViewModels[vm] = true
-                local cfg = State.Equipped[item.Name]
-                if cfg and cfg.Skin then
-                    local res = resolveCosmetic(item.Name, "Skin")
-                    if res and res.Name and resolvesskinObj(res) then
-                        pcall(function()
-                            vm.Name = res.Name
-                            vm._scAppliedName = res.Name
-                        end)
-                    end
-                end
-                task.spawn(function()
-                    if vm._destroyed then return end
-                    if type(vm._UpdateWrap) == "function" then
-                        pcall(function() vm:_UpdateWrap() end)
-                    end
-                    if type(vm._UpdateCharm) == "function" then
-                        pcall(function() vm:_UpdateCharm() end)
-                    end
-                end)
-            end
-            if ok then return vm end
-            return nil
+    if not ClientViewModel or type(ClientViewModel.new) ~= "function" then return end
+    if ClientViewModel._standaloneScNew then return end
+    ClientViewModel._standaloneScNew = true
+    local oldNew = ClientViewModel.new
+    ClientViewModel.new = function(a, b)
+        local replicated, item = a, b
+        if a and type(a) == "table" and a.ClientFighter then
+            replicated, item = b, a
         end
+        local owner = item and item.ClientFighter and item.ClientFighter.Player
+        if owner == LocalPlayer and type(replicated) == "table" then
+            captureOriginalPayload(item, replicated)
+            replicated = viewPayload(item.Name, replicated)
+        end
+        local ok, vm = pcall(oldNew, replicated, item)
+        if not ok or not vm then
+            local orig = State.OrigPayloads[item]
+            if orig and orig ~= replicated then
+                ok, vm = pcall(oldNew, orig, item)
+            end
+        end
+        if ok and vm and owner == LocalPlayer then
+            State.ViewModels[vm] = true
+            local cfg = State.Equipped[item.Name]
+            if cfg and cfg.Skin then
+                local res = resolveCosmetic(item.Name, "Skin")
+                if res and res.Name and resolvesskinObj(res) then
+                    pcall(function()
+                        vm.Name = res.Name
+                        vm._scAppliedName = res.Name
+                    end)
+                end
+            end
+            task.spawn(function()
+                if vm._destroyed then return end
+                if type(vm._UpdateWrap) == "function" then
+                    pcall(function() vm:_UpdateWrap() end)
+                end
+                if type(vm._UpdateCharm) == "function" then
+                    pcall(function() vm:_UpdateCharm() end)
+                end
+            end)
+        end
+        if ok then return vm end
+        return nil
     end
     if type(ClientViewModel.GetWrap) == "function" and not ClientViewModel._standaloneScWrap then
         ClientViewModel._standaloneScWrap = true
@@ -908,28 +857,21 @@ pcall(function()
 end)
 
 pcall(function()
-    local StaticViewModel = require(PlayerScripts.Modules.StaticModel.StaticViewModel)
-    if StaticViewModel and type(StaticViewModel.GetWrap) == "function" and not StaticViewModel._standaloneScWrap then
-        StaticViewModel._standaloneScWrap = true
-        local oldWrap = StaticViewModel.GetWrap
-        StaticViewModel.GetWrap = function(self, ...)
-            local item = self and self.ClientItem
-            local name = item and item.Name
-            local owner = item and item.ClientFighter and item.ClientFighter.Player
-            if owner == LocalPlayer and name and State.Equipped[name] and State.Equipped[name].Wrap then
-                local resolved = resolveCosmetic(name, "Wrap")
-                if resolved then return resolved end
-            end
-            return oldWrap(self, ...)
+    if not StaticViewModel or type(StaticViewModel.GetWrap) ~= "function" then return end
+    if StaticViewModel._standaloneScWrap then return end
+    StaticViewModel._standaloneScWrap = true
+    local oldWrap = StaticViewModel.GetWrap
+    StaticViewModel.GetWrap = function(self, ...)
+        local item = self and self.ClientItem
+        local name = item and item.Name
+        local owner = item and item.ClientFighter and item.ClientFighter.Player
+        if owner == LocalPlayer and name and State.Equipped[name] and State.Equipped[name].Wrap then
+            local resolved = resolveCosmetic(name, "Wrap")
+            if resolved then return resolved end
         end
+        return oldWrap(self, ...)
     end
 end)
-
-local CosmeticViewportFrame
-do
-    local ok, mod = pcall(require, PlayerScripts.Modules.CosmeticViewportFrame)
-    if ok then CosmeticViewportFrame = mod end
-end
 
 local oldUi = CoreGui:FindFirstChild("CustomSkinchangerUI")
 if oldUi then oldUi:Destroy() end
@@ -956,7 +898,7 @@ stroke.Thickness = 1
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, 0, 0, 30)
 Title.BackgroundTransparency = 1
-Title.Text = "Sleepless Skinchanger (some skins may not work sry)"
+Title.Text = "Sleepless Skinchanger"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 15
