@@ -1,4 +1,3 @@
--- skinchanger
 local genv = getgenv()
 if genv.enableueskinchanger == nil then
     genv.enableueskinchanger = true
@@ -96,6 +95,7 @@ State.FakeOwned = State.FakeOwned or {}
 State.FakeWeapons = State.FakeWeapons or {}
 State.Resolved = State.Resolved or {}
 State.OrigPayloads = State.OrigPayloads or setmetatable({}, { __mode = "k" })
+State.PendingSkins = State.PendingSkins or setmetatable({}, { __mode = "k" })
 
 local CONFIG_FOLDER = "Sleepless/Skinchanger"
 local CONFIG_FILE = CONFIG_FOLDER .. "/SleeplessSkinchanger.json"
@@ -275,6 +275,14 @@ local function getSkinPool(weaponName)
     return #own > 0 and own or other
 end
 
+local function skinSupportedForWeapon(weaponName, skinName)
+    if isNone(skinName) or isRandom(skinName) then return true end
+    local info = CosmeticLibrary.Cosmetics[skinName]
+    if not info then return isValidSkinName(skinName) end
+    if info.ItemName == nil then return isValidSkinName(skinName) end
+    return info.ItemName == weaponName
+end
+
 local function resolveCosmetic(weaponName, kind)
     local cfg = State.Equipped[weaponName]
     if not cfg then return nil end
@@ -312,24 +320,11 @@ local function resolveCosmetic(weaponName, kind)
         resolvedMap[kind] = { source = entry, value = cloned }
         return cloned
     end
+    if kind == "Skin" and not skinSupportedForWeapon(weaponName, entry.Name) then
+        return nil
+    end
     if kind == "Skin" and not isValidSkinName(entry.Name) then return nil end
     return entry
-end
-
-local function mergeEquipped(weaponTable, weaponName)
-    local cfg = State.Equipped[weaponName]
-    if not cfg or type(weaponTable) ~= "table" then return weaponTable end
-    local nw = nil
-    for kind, entry in pairs(cfg) do
-        if type(entry) == "table" then
-            local resolved = resolveCosmetic(weaponName, kind)
-            if weaponTable[kind] ~= resolved then
-                nw = nw or table.clone(weaponTable)
-                nw[kind] = resolved
-            end
-        end
-    end
-    return nw or weaponTable
 end
 
 local function viewPayload(weaponName, payload)
@@ -338,21 +333,18 @@ local function viewPayload(weaponName, payload)
     local data, dataKey, useEnum = getDataTable(payload)
     if type(data) ~= "table" then return payload end
 
-    local skin = cfg.Skin and resolveCosmetic(weaponName, "Skin")
-    local skinValid = skin == nil or (type(skin) == "table" and isValidSkinName(skin.Name))
-
     local newData = nil
     for _, kind in ipairs({ "Skin", "Wrap", "Charm" }) do
-        if cfg[kind] and (kind ~= "Skin" or skinValid) then
+        if cfg[kind] then
             local resolved = resolveCosmetic(weaponName, kind)
             local enumKey = useEnum and toEnum(kind) or kind
             local cur = enumKey and data[enumKey]
-            if enumKey and not sameCosmetic(cur, resolved) then
+            if resolved ~= nil and enumKey and not sameCosmetic(cur, resolved) then
                 newData = newData or table.clone(data)
                 newData[enumKey] = resolved
                 if kind == "Skin" then
                     local nameKey = useEnum and toEnum("Name") or "Name"
-                    local name = (resolved and resolved.Name) or weaponName
+                    local name = resolved.Name or weaponName
                     if nameKey and newData[nameKey] ~= name then
                         newData[nameKey] = name
                     end
@@ -398,6 +390,17 @@ local function getOriginalPayload(item)
     return nil
 end
 
+local function getItemPayloadForRebuild(item)
+    local orig = getOriginalPayload(item)
+    if not orig then return nil end
+    local weaponName = item.Name
+    local data, dataKey, useEnum = getDataTable(orig)
+    if type(data) ~= "table" then
+        return viewPayload(weaponName, { Data = orig })
+    end
+    return viewPayload(weaponName, orig)
+end
+
 local function rebuildFromPayload(item, payload)
     if not item or not payload then return false end
     local vm = item.ViewModel
@@ -407,12 +410,13 @@ local function rebuildFromPayload(item, payload)
     local newData = table.clone(data)
     for _, kind in ipairs({ "Skin", "Wrap", "Charm" }) do
         local resolved = resolveCosmetic(item.Name, kind)
-        local enumKey = toEnum(kind)
-        local key = enumKey or kind
-        newData[key] = resolved
-        if kind == "Skin" then
-            local nameKey = toEnum("Name") or "Name"
-            newData[nameKey] = (resolved and resolved.Name) or item.Name
+        if resolved ~= nil then
+            local key = toEnum(kind) or kind
+            newData[key] = resolved
+            if kind == "Skin" then
+                local nameKey = toEnum("Name") or "Name"
+                newData[nameKey] = resolved.Name or item.Name
+            end
         end
     end
     local newPayload = table.clone(payload)
@@ -425,9 +429,7 @@ local function rebuildFromPayload(item, payload)
         end
         return nil
     end)
-    if ok and res then
-        newVM = res
-    end
+    if ok and res then newVM = res end
     if not newVM and ClientViewModel and type(ClientViewModel.new) == "function" then
         local ok2, res2 = pcall(ClientViewModel.new, newPayload, item)
         if ok2 and res2 then newVM = res2 end
@@ -443,18 +445,6 @@ local function refreshItem(item, weaponName)
     if payload then
         rebuildFromPayload(item, payload)
     end
-end
-
-local function getItemPayloadForRebuild(item)
-    local orig = getOriginalPayload(item)
-    if not orig then return nil end
-    local weaponName = item.Name
-    local data, dataKey, useEnum = getDataTable(orig)
-    if type(data) ~= "table" then
-        local wrapped = { Data = orig }
-        return viewPayload(weaponName, wrapped)
-    end
-    return viewPayload(weaponName, orig)
 end
 
 local function refreshViewModels(weaponFilter, kind)
@@ -496,8 +486,7 @@ local function ApplyAllWeapons(kind, pick)
     for _, weaponName in ipairs(GetWeaponList()) do
         local allowed = true
         if kind == "Skin" then
-            local info = CosmeticLibrary.Cosmetics[pick]
-            if info and info.ItemName and info.ItemName ~= weaponName then
+            if not skinSupportedForWeapon(weaponName, pick) then
                 allowed = false
             end
         end
@@ -520,17 +509,106 @@ local function ApplyAllWeapons(kind, pick)
     replicate("WeaponInventory")
 end
 
+local function mergeWeaponData(res, weaponName)
+    if type(res) ~= "table" then return res end
+    local cfg = State.Equipped[weaponName]
+    if not cfg then return res end
 
+    local SkinKey  = toEnum("Skin")
+    local WrapKey  = toEnum("Wrap")
+    local CharmKey = toEnum("Charm")
+    local NameKey  = toEnum("Name")
+
+    local origSkin  = SkinKey  and res[SkinKey]  or nil
+    local origWrap  = WrapKey  and res[WrapKey]  or nil
+    local origCharm = CharmKey and res[CharmKey] or nil
+
+    local newSkin
+    if cfg.Skin then
+        newSkin = resolveCosmetic(weaponName, "Skin")
+    end
+    if newSkin == nil then newSkin = origSkin end
+    local newWrap
+    if cfg.Wrap then
+        newWrap = resolveCosmetic(weaponName, "Wrap")
+    end
+    if newWrap == nil then newWrap = origWrap end
+    local newCharm
+    if cfg.Charm then
+        newCharm = resolveCosmetic(weaponName, "Charm")
+    end
+    if newCharm == nil then newCharm = origCharm end
+
+    local changed = false
+    if SkinKey  and not sameCosmetic(newSkin, origSkin) then changed = true end
+    if WrapKey  and not sameCosmetic(newWrap, origWrap) then changed = true end
+    if CharmKey and not sameCosmetic(newCharm, origCharm) then changed = true end
+    if not changed then return res end
+
+    local out = table.clone(res)
+    if SkinKey  then out[SkinKey]  = newSkin  end
+    if WrapKey  then out[WrapKey]  = newWrap  end
+    if CharmKey then out[CharmKey] = newCharm end
+    if NameKey and newSkin and type(newSkin) == "table" and newSkin.Name then
+        out[NameKey] = newSkin.Name
+    end
+    return out
+end
+
+pcall(function()
+    if not PlayerDataController then return end
+    if PlayerDataController._sleeplessGetPatch then return end
+    PlayerDataController._sleeplessGetPatch = true
+
+    local oldGet = PlayerDataController.Get
+    PlayerDataController.Get = function(self, key, ...)
+        local val = oldGet(self, key, ...)
+        if key == "CosmeticInventory" then
+            local anyFake = next(State.FakeOwned) ~= nil
+            if anyFake then
+                local out = type(val) == "table" and table.clone(val) or {}
+                for k, v in pairs(State.FakeOwned) do
+                    if v then out[k] = true end
+                end
+                return out
+            end
+        end
+        if (key == "WeaponInventory" or key == "FreeWeaponUnlockCheck") and type(val) == "table" then
+            local changed = false
+            local out = val
+            for i, w in ipairs(val) do
+                if type(w) == "table" and type(w.Name) == "string" then
+                    local merged = mergeWeaponData(w, w.Name)
+                    if merged ~= w then
+                        if not changed then out = table.clone(val) changed = true end
+                        out[i] = merged
+                    end
+                end
+            end
+            for wName, isFake in pairs(State.FakeWeapons) do
+                if isFake then
+                    local found = false
+                    for _, w in ipairs(out) do
+                        if type(w) == "table" and w.Name == wName then found = true break end
+                    end
+                    if not found then
+                        if not changed then out = table.clone(val) changed = true end
+                        local fake = mergeWeaponData({ Name = wName, Level = 1, XP = 0, IsFavorited = false }, wName)
+                        table.insert(out, fake)
+                    end
+                end
+            end
+            if changed then return out end
+        end
+        return val
+    end
+end)
 
 pcall(function()
     if not PlayerDataController then return end
     if type(PlayerDataController.GetWeaponData) ~= "function" then return end
     if PlayerDataController._sleeplessGwdPatch then return end
     PlayerDataController._sleeplessGwdPatch = true
-
-    local SkinKey  = toEnum("Skin")
-    local WrapKey  = toEnum("Wrap")
-    local CharmKey = toEnum("Charm")
 
     local oldGWD = PlayerDataController.GetWeaponData
     PlayerDataController.GetWeaponData = function(self, weaponName, ...)
@@ -539,106 +617,65 @@ pcall(function()
             res = { Name = weaponName, Level = 1, XP = 0, IsFavorited = false }
         end
         if type(res) ~= "table" then return res end
-
-        local cfg = State.Equipped[weaponName]
-        if not cfg then return res end
-
-        local originalSkin  = res[SkinKey]
-        local originalWrap  = res[WrapKey]
-        local originalCharm = res[CharmKey]
-
-        local newSkin  = cfg.Skin  and resolveCosmetic(weaponName, "Skin")  or originalSkin
-        local newWrap  = cfg.Wrap  and resolveCosmetic(weaponName, "Wrap")  or originalWrap
-        local newCharm = cfg.Charm and resolveCosmetic(weaponName, "Charm") or originalCharm
-
-        if newSkin == originalSkin and newWrap == originalWrap and newCharm == originalCharm then
-            return res
-        end
-
-        local out = table.clone(res)
-        out[SkinKey]  = newSkin
-        out[WrapKey]  = newWrap
-        out[CharmKey] = newCharm
-        if SkinKey ~= "Name" and newSkin and newSkin.Name then
-            local NameKey = toEnum("Name")
-            if NameKey then out[NameKey] = newSkin.Name end
-        end
-        return out
+        return mergeWeaponData(res, weaponName)
     end
 end)
 
-
-
 pcall(function()
-    if not ClientViewModel or type(ClientViewModel.new) ~= "function" then return end
-    if ClientViewModel._sleeplessNewPatch then return end
-    ClientViewModel._sleeplessNewPatch = true
+    if not PlayerDataController then return end
+    if PlayerDataController._sleeplessCurrentDataPatch then return end
+    PlayerDataController._sleeplessCurrentDataPatch = true
 
-    local oldNew = ClientViewModel.new
-    ClientViewModel.new = function(a, b)
-        local replicated, item = a, b
-        if a and type(a) == "table" and a.ClientFighter then
-            replicated, item = b, a
-        end
-        local owner = item and item.ClientFighter and item.ClientFighter.Player
-
-        if owner == LocalPlayer and type(replicated) == "table" then
-            captureOriginalPayload(item, replicated)
-            replicated = viewPayload(item.Name, replicated)
-        end
-
-        local ok, vm = pcall(oldNew, replicated, item)
-        if not ok or not vm then
-            local orig = State.OrigPayloads[item]
-            if orig and orig ~= replicated then
-                ok, vm = pcall(oldNew, orig, item)
-            end
-        end
-
-        if ok and vm and owner == LocalPlayer then
-            local cfg = State.Equipped[item.Name]
-            if cfg and cfg.Skin then
-                local res = resolveCosmetic(item.Name, "Skin")
-                if res and res.Name and isValidSkinName(res.Name) then
-                    pcall(function()
-                        vm.Name = res.Name
-                        vm._sleeplessAppliedName = res.Name
-                    end)
+    local function patchCurrentData(dataInstance)
+        if not dataInstance or type(dataInstance.Get) ~= "function" then return end
+        if dataInstance._sleeplessPatched then return end
+        dataInstance._sleeplessPatched = true
+        local oldGet = dataInstance.Get
+        dataInstance.Get = function(self, key, ...)
+            local val = oldGet(self, key, ...)
+            if key == "CosmeticInventory" and next(State.FakeOwned) then
+                local out = table.clone(val or {})
+                for k, v in pairs(State.FakeOwned) do
+                    if v then out[k] = true end
                 end
+                return out
             end
+            if key == "WeaponInventory" and type(val) == "table" then
+                local changed = false
+                local out = val
+                for i, w in ipairs(val) do
+                    if type(w) == "table" and type(w.Name) == "string" then
+                        local merged = mergeWeaponData(w, w.Name)
+                        if merged ~= w then
+                            if not changed then out = table.clone(val) changed = true end
+                            out[i] = merged
+                        end
+                    end
+                end
+                for wName, isFake in pairs(State.FakeWeapons) do
+                    if isFake then
+                        local found = false
+                        for _, w in ipairs(out) do
+                            if type(w) == "table" and w.Name == wName then found = true break end
+                        end
+                        if not found then
+                            if not changed then out = table.clone(val) changed = true end
+                            local fake = mergeWeaponData({ Name = wName, Level = 1, XP = 0, IsFavorited = false }, wName)
+                            table.insert(out, fake)
+                        end
+                    end
+                end
+                if changed then return out end
+            end
+            return val
         end
-
-        return vm
     end
-end)
-
-
-
-pcall(function()
-    if not ClientItem then return end
-    if type(ClientItem._CreateViewModel) ~= "function" then return end
-    if ClientItem._sleeplessCreatePatch then return end
-    ClientItem._sleeplessCreatePatch = true
-
-    local oldCreate = ClientItem._CreateViewModel
-    ClientItem._CreateViewModel = function(self, ...)
-        local item = self
-        local owner = item and item.ClientFighter and item.ClientFighter.Player
-
-        if owner == LocalPlayer and type(item.ViewModel) == "table"
-           and type(item.ViewModel.Data) == "table" then
-            captureOriginalPayload(item, item.ViewModel.Data)
-            local patched = viewPayload(item.Name, item.ViewModel.Data)
-            if patched ~= item.ViewModel.Data then
-                item.ViewModel.Data = patched
-            end
-        end
-
-        local ok, result = pcall(oldCreate, self, ...)
-        if not ok then
-            error(result, 0)
-        end
-        return result
+    local cd = PlayerDataController.CurrentData
+    if cd then patchCurrentData(cd) end
+    if type(PlayerDataController.CurrentDataChanged) == "RBXScriptSignal" then
+        PlayerDataController.CurrentDataChanged:Connect(function(newData)
+            patchCurrentData(newData)
+        end)
     end
 end)
 
@@ -665,21 +702,33 @@ pcall(function()
             replicated, item = b, a
         end
         local owner = item and item.ClientFighter and item.ClientFighter.Player
-        if owner == LocalPlayer and type(replicated) == "table" then
+        local isLocal = owner == LocalPlayer
+        local weaponName = item and item.Name
+
+        local patchedReplicated = replicated
+        if isLocal and type(replicated) == "table" and weaponName then
             captureOriginalPayload(item, replicated)
-            replicated = viewPayload(item.Name, replicated)
-        end
-        local ok, vm = pcall(oldNew, replicated, item)
-        if not ok or not vm then
-            local orig = State.OrigPayloads[item]
-            if orig and orig ~= replicated then
-                ok, vm = pcall(oldNew, orig, item)
+            local cfg = State.Equipped[weaponName]
+            if cfg and cfg.Skin and not skinSupportedForWeapon(weaponName, cfg.Skin.Name) then
+                cfg = nil
+            end
+            if cfg then
+                patchedReplicated = viewPayload(weaponName, replicated)
             end
         end
-        if ok and vm and owner == LocalPlayer then
-            local cfg = State.Equipped[item.Name]
+
+        local ok, vm = pcall(oldNew, patchedReplicated, item)
+        if (not ok or not vm) and patchedReplicated ~= replicated then
+            ok, vm = pcall(oldNew, replicated, item)
+        end
+        if not ok or not vm then
+            return vm
+        end
+
+        if isLocal and weaponName then
+            local cfg = State.Equipped[weaponName]
             if cfg and cfg.Skin then
-                local res = resolveCosmetic(item.Name, "Skin")
+                local res = resolveCosmetic(weaponName, "Skin")
                 if res and res.Name and isValidSkinName(res.Name) then
                     pcall(function()
                         vm.Name = res.Name
@@ -688,8 +737,7 @@ pcall(function()
                 end
             end
         end
-        if ok then return vm end
-        return nil
+        return vm
     end
 end)
 
@@ -703,13 +751,24 @@ pcall(function()
     ClientItem._CreateViewModel = function(self, ...)
         local item = self
         local owner = item and item.ClientFighter and item.ClientFighter.Player
-        if owner == LocalPlayer and type(item.ViewModel) == "table" and type(item.ViewModel.Data) == "table" then
+        local isLocal = owner == LocalPlayer
+        local weaponName = item and item.Name
+
+        if isLocal and weaponName and type(item.ViewModel) == "table"
+           and type(item.ViewModel.Data) == "table" then
             captureOriginalPayload(item, item.ViewModel.Data)
-            local patched = viewPayload(item.Name, item.ViewModel.Data)
-            if patched ~= item.ViewModel.Data then
-                item.ViewModel.Data = patched
+            local cfg = State.Equipped[weaponName]
+            if cfg and cfg.Skin and not skinSupportedForWeapon(weaponName, cfg.Skin.Name) then
+                cfg = nil
+            end
+            if cfg then
+                local patched = viewPayload(weaponName, item.ViewModel.Data)
+                if patched ~= item.ViewModel.Data then
+                    item.ViewModel.Data = patched
+                end
             end
         end
+
         return oldCreate(self, ...)
     end
 end)
